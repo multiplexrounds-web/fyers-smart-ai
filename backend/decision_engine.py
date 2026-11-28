@@ -89,6 +89,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         "smart_trade_signal": trade,
         "indicator_availability": trend_checks,
         "indicator_confirmation_count": sum(bool(v) for v in trend_checks.values()),
+        "live_market_tick": tools.get("live_market_tick"),
         "tool_contexts": {
             "trend_detection": {"status": "ready" if any(trend_checks.values()) else "pending", "market_bias": bias, "indicator_availability": trend_checks},
             "breakout_detection": {"status": breakout, "confirmed": breakout in {"BREAKOUT", "BREAKDOWN"}},
