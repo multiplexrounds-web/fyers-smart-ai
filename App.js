@@ -46,14 +46,25 @@ async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStr
  const rows=chainLive?optionChain.options_chain:[];
  const pcr=Number(optionChain?.summary?.pcr);
  const risk=Number(ai.risk_score);
+ const quoteRows=Array.isArray(quotes?.quotes)?quotes.quotes:[];
+ const usable=quoteRows.filter(q=>valid(q.change_percent));
+ const sentimentUp=usable.filter(q=>Number(q.change_percent)>0).length;
+ const sentimentDown=usable.filter(q=>Number(q.change_percent)<0).length;
+ const sentimentLabel=usable.length?(sentimentUp/usable.length>=0.6?'BULLISH':sentimentDown/usable.length>=0.6?'BEARISH':'NEUTRAL'):'WAITING';
+ const spot=Number(optionChain?.underlying_value);
+ const atmStrike=chainLive&&Number.isFinite(spot)?rows.reduce((best,row)=>Math.abs(Number(row.strike_price)-spot)<Math.abs(Number(best.strike_price)-spot)?row:best,rows[0])?.strike_price:null;
+ const atmCall=rows.find(row=>Number(row.strike_price)===Number(atmStrike)&&row.option_type==='CE');
+ const atmPut=rows.find(row=>Number(row.strike_price)===Number(atmStrike)&&row.option_type==='PE');
+ const optionConfirmationReady=!!(chainLive&&Number(optionChain?.summary?.call_oi)>0&&Number(optionChain?.summary?.put_oi)>0&&valid(atmCall?.iv)&&Number(atmCall.iv)>0&&valid(atmPut?.iv)&&Number(atmPut.iv)>0);
  let decisionPayload=null;
- try{const decisionResponse=await fetch('https://fyers-smart-ai-1.onrender.com/decision/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({indicators:analysis?.shared_indicators||ind,market_bias:ai.market_bias,risk_score:risk,option_pcr:chainLive&&valid(pcr)?pcr:null,data_validation:analysis?.data_validation||null})});if(decisionResponse.ok)decisionPayload=await decisionResponse.json();}catch(e){}
+ try{const decisionResponse=await fetch('https://fyers-smart-ai-1.onrender.com/decision/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({indicators:analysis?.shared_indicators||ind,market_bias:ai.market_bias,risk_score:risk,option_pcr:chainLive&&valid(pcr)?pcr:null,data_validation:analysis?.data_validation||null,tool_inputs:{breakout_status:ai.breakout_status,support:ind.support,resistance:ind.resistance,sentiment_ready:usable.length>0,sentiment_label:sentimentLabel,sentiment_up:sentimentUp,sentiment_down:sentimentDown,option_chain_confirmation:{ready:optionConfirmationReady,call_oi:optionChain?.summary?.call_oi??null,put_oi:optionChain?.summary?.put_oi??null,atm_call_iv:atmCall?.iv??null,atm_put_iv:atmPut?.iv??null}}})});if(decisionResponse.ok)decisionPayload=await decisionResponse.json();}catch(e){}
+ const contexts=decisionPayload?.tool_contexts||{};
  const tradeReady=chainLive&&valid(pcr)&&valid(risk)&&risk<65&&decisionPayload?.status==='ready';
  const trade=tradeReady?decisionPayload.smart_trade_signal:'WAIT';
  if(tradeReady)await notifyOnStateChange('trade',trade,'AI Smart Trade Decision',trade+' • '+index+' | PCR '+pcr.toFixed(2)+' | Risk '+Math.round(risk)+'/100',true);
- const breakout=ai.breakout_status;
+ const breakout=contexts.breakout_detection?.status||'PENDING';
  if(['BREAKOUT','BREAKDOWN'].includes(breakout))await sendMarketAlert('breakout','Breakout / Breakdown',(breakout==='BREAKOUT'?'Confirmed upside breakout':'Confirmed downside breakdown')+' • '+index+' • '+price,stamp+':'+breakout);
- if(chainLive){
+ if(chainLive&&contexts.option_chain?.status==='ready'){
   const oiCandidates=rows.filter(r=>valid(r.oi_change)&&Number(r.oi_change)!==0&&valid(r.ltp)).map(r=>{
    const change=Number(r.change??r.ltp_change??r.price_change);
    let signal='';if(valid(change)){const oi=Number(r.oi_change);signal=oi>0&&change>0?'LONG BUILD-UP':oi>0&&change<0?'SHORT BUILD-UP':oi<0&&change>0?'SHORT COVERING':oi<0&&change<0?'LONG UNWINDING':'';}
@@ -62,21 +73,18 @@ async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStr
   oiCandidates.sort((a,b)=>b.absOi-a.absOi);
   const top=oiCandidates[0];
   if(top){const oiStamp=String(optionChain.last_updated||optionChain.timestamp||stamp);await sendMarketAlert('option','Option Chain AI',top.signal+' • '+top.option_type+' '+top.strike_price+' • OI change '+top.oi_change,oiStamp+':'+top.option_type+':'+top.strike_price+':'+top.signal);}
-  const calls=rows.filter(r=>r.option_type==='CE'&&Number(r.oi)>0).sort((a,b)=>Number(b.oi)-Number(a.oi));
-  const puts=rows.filter(r=>r.option_type==='PE'&&Number(r.oi)>0).sort((a,b)=>Number(b.oi)-Number(a.oi));
-  const resistance=Number(calls[0]?.strike_price),support=Number(puts[0]?.strike_price);
+  const centralLevels=contexts.support_resistance;
+  const resistance=centralLevels?.status==='ready'?Number(centralLevels.resistance):null;
+  const support=centralLevels?.status==='ready'?Number(centralLevels.support):null;
   if(prev&&valid(prev.close)){
    const prior=Number(prev.close);
-   if(valid(resistance)&&prior<resistance&&price>=resistance)await sendMarketAlert('levels','Support & Resistance','Price crossed strongest CE OI resistance '+resistance+' • '+index,stamp+':RES:'+resistance);
-   if(valid(support)&&prior>support&&price<=support)await sendMarketAlert('levels','Support & Resistance','Price crossed strongest PE OI support '+support+' • '+index,stamp+':SUP:'+support);
+   if(valid(resistance)&&prior<resistance&&price>=resistance)await sendMarketAlert('levels','Support & Resistance','Price crossed central resistance '+resistance+' • '+index,stamp+':RES:'+resistance);
+   if(valid(support)&&prior>support&&price<=support)await sendMarketAlert('levels','Support & Resistance','Price crossed central support '+support+' • '+index,stamp+':SUP:'+support);
   }
  }
- const quoteRows=Array.isArray(quotes?.quotes)?quotes.quotes:[];
- const usable=quoteRows.filter(q=>valid(q.change_percent));
- if(quotes?.status==='live'&&usable.length){
-  const up=usable.filter(q=>Number(q.change_percent)>0).length,down=usable.filter(q=>Number(q.change_percent)<0).length;
-  const sentiment=up/usable.length>=0.6?'BULLISH':down/usable.length>=0.6?'BEARISH':'NEUTRAL';
-  await notifyOnStateChange('sentiment',sentiment,'Market Sentiment',sentiment+' breadth • '+up+' advances / '+down+' declines',false);
+ if(quotes?.status==='live'&&usable.length&&contexts.market_sentiment?.status==='ready'){
+  const sentiment=contexts.market_sentiment.label;
+  await notifyOnStateChange('sentiment',sentiment,'Market Sentiment',sentiment+' breadth • '+sentimentUp+' advances / '+sentimentDown+' declines',false);
  }
  if(chainLive&&selectedStrike!==null&&selectedStrike!==undefined&&selectedType){
   const contract=rows.find(r=>Number(r.strike_price)===Number(selectedStrike)&&r.option_type===selectedType);
