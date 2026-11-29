@@ -9,8 +9,26 @@ def _number(value):
         return None
 
 
+def _option_signal(row):
+    oi = _number(row.get("oi_change"))
+    change = _number(row.get("change", row.get("ltp_change", row.get("price_change"))))
+    if oi is None or oi == 0:
+        return "PENDING"
+    if change is None:
+        return "OI BUILD-UP" if oi > 0 else "OI REDUCTION"
+    if oi > 0 and change > 0:
+        return "LONG BUILD-UP"
+    if oi > 0 and change < 0:
+        return "SHORT BUILD-UP"
+    if oi < 0 and change > 0:
+        return "SHORT COVERING"
+    if oi < 0 and change < 0:
+        return "LONG UNWINDING"
+    return "NEUTRAL"
+
+
 def build_decision_context(indicators, market_bias, risk_score, option_pcr=None, tool_inputs=None):
-    """Aggregate existing feature outputs without fetching or modifying market data."""
+    """Build every AI tool context from already-fetched, validated feature inputs."""
     indicators = indicators or {}
     tools = tool_inputs or {}
     bias = market_bias if market_bias in {"BULLISH", "BEARISH", "SIDEWAYS"} else "SIDEWAYS"
@@ -18,6 +36,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     pcr = _number(option_pcr)
     valid_pcr = pcr is not None and pcr >= 0
     ready = risk is not None and 0 <= risk <= 100
+
     confirmation = tools.get("option_chain_confirmation") or {}
     call_oi = _number(confirmation.get("call_oi"))
     put_oi = _number(confirmation.get("put_oi"))
@@ -44,20 +63,51 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         elif bias == "BEARISH" and pcr <= 1.1:
             trade = "BUY PE"
 
+    # Central trend confirmation uses the existing shared indicator values.
     trend_checks = {
-        "ema": indicators.get("ema20") is not None and indicators.get("ema50") is not None,
-        "rsi": indicators.get("rsi14") is not None,
-        "macd": indicators.get("macd") is not None and indicators.get("macd_signal") is not None,
-        "vwap": indicators.get("vwap") is not None,
-        "supertrend": indicators.get("supertrend") is not None,
+        "ema": _number(indicators.get("ema20")) is not None and _number(indicators.get("ema50")) is not None,
+        "rsi": _number(indicators.get("rsi14")) is not None,
+        "macd": _number(indicators.get("macd")) is not None and _number(indicators.get("macd_signal")) is not None,
+        "vwap": _number(indicators.get("vwap")) is not None,
+        "supertrend": _number(indicators.get("supertrend")) is not None,
     }
+    trend_votes = []
+    ema20, ema50 = _number(indicators.get("ema20")), _number(indicators.get("ema50"))
+    rsi = _number(indicators.get("rsi14"))
+    macd, macd_signal = _number(indicators.get("macd")), _number(indicators.get("macd_signal"))
+    vwap, last_close = _number(indicators.get("vwap")), _number(tools.get("last_close"))
+    if ema20 is not None and ema50 is not None and ema20 != ema50:
+        trend_votes.append(1 if ema20 > ema50 else -1)
+    if rsi is not None and (rsi >= 55 or rsi <= 45):
+        trend_votes.append(1 if rsi >= 55 else -1)
+    if macd is not None and macd_signal is not None and macd != macd_signal:
+        trend_votes.append(1 if macd > macd_signal else -1)
+    if vwap is not None and last_close is not None and last_close != vwap:
+        trend_votes.append(1 if last_close > vwap else -1)
+    bull_votes, bear_votes = trend_votes.count(1), trend_votes.count(-1)
+    trend_signal = "BULLISH" if bull_votes > bear_votes else "BEARISH" if bear_votes > bull_votes else bias
+    trend_confirmations = len(trend_votes)
+    trend_context_status = "ready" if trend_confirmations >= 2 else "pending"
 
-    breakout = tools.get("breakout_status")
-    if breakout not in {"BREAKOUT", "BREAKDOWN", "NO CONFIRMED BREAKOUT"}:
-        breakout = "PENDING"
+    # Breakout is derived centrally from the existing candle snapshot; no market fetch occurs here.
+    breakout_candles = tools.get("breakout_candles") or []
+    breakout = "PENDING"
+    if len(breakout_candles) >= 3:
+        previous = breakout_candles[-21:-1]
+        close = _number(breakout_candles[-1].get("close"))
+        highs = [_number(c.get("high")) for c in previous if isinstance(c, dict)]
+        lows = [_number(c.get("low")) for c in previous if isinstance(c, dict)]
+        highs = [v for v in highs if v is not None]
+        lows = [v for v in lows if v is not None]
+        if close is not None and highs and lows:
+            breakout = "BREAKOUT" if close > max(highs) else "BREAKDOWN" if close < min(lows) else "NO CONFIRMED BREAKOUT"
+    else:
+        supplied_breakout = tools.get("breakout_status")
+        if supplied_breakout in {"BREAKOUT", "BREAKDOWN", "NO CONFIRMED BREAKOUT"}:
+            breakout = supplied_breakout
+
     support = _number(tools.get("support", indicators.get("support")))
     resistance = _number(tools.get("resistance", indicators.get("resistance")))
-
     trend_stability = _number(tools.get("trend_stability"))
     momentum = _number(tools.get("momentum_score"))
     risk_level = "PENDING" if not ready else "HIGH" if risk >= 65 else "MODERATE" if risk >= 35 else "LOW"
@@ -66,6 +116,27 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     sentiment = tools.get("sentiment_label") if sentiment_ready else "WAITING"
     if sentiment not in {"BULLISH", "BEARISH", "NEUTRAL"}:
         sentiment = "WAITING"
+
+    # Central Option Chain AI classifies each supplied contract and ranks the strongest OI change.
+    option_rows = tools.get("option_chain_rows") or []
+    contract_signals = []
+    for row in option_rows:
+        if not isinstance(row, dict):
+            continue
+        strike = _number(row.get("strike_price"))
+        option_type = row.get("option_type")
+        if strike is None or option_type not in {"CE", "PE"}:
+            continue
+        signal = _option_signal(row)
+        contract_signals.append({
+            "strike_price": strike,
+            "option_type": option_type,
+            "signal": signal,
+            "oi_change": _number(row.get("oi_change")),
+            "ltp": _number(row.get("ltp")),
+        })
+    ranked_signals = [x for x in contract_signals if x["signal"] not in {"PENDING", "NEUTRAL"} and x["oi_change"] is not None and x["ltp"] is not None]
+    strongest_oi_signal = max(ranked_signals, key=lambda x: abs(x["oi_change"])) if ranked_signals else None
 
     scalp_ready = tools.get("scalp_data_ready") is True and ready and risk < 65 and trade in {"BUY CE", "BUY PE"}
     scalp_type = tools.get("scalp_type")
@@ -91,7 +162,15 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         "indicator_confirmation_count": sum(bool(v) for v in trend_checks.values()),
         "live_market_tick": tools.get("live_market_tick"),
         "tool_contexts": {
-            "trend_detection": {"status": "ready" if any(trend_checks.values()) else "pending", "market_bias": bias, "indicator_availability": trend_checks},
+            "trend_detection": {
+                "status": trend_context_status,
+                "market_bias": bias,
+                "signal": trend_signal,
+                "bullish_confirmations": bull_votes,
+                "bearish_confirmations": bear_votes,
+                "confirmation_count": trend_confirmations,
+                "indicator_availability": trend_checks,
+            },
             "breakout_detection": {"status": breakout, "confirmed": breakout in {"BREAKOUT", "BREAKDOWN"}},
             "support_resistance": {"status": "ready" if support is not None and resistance is not None else "pending", "support": support, "resistance": resistance},
             "risk_meter": {"status": "ready" if ready else "pending", "score": round(risk, 2) if ready else None, "level": risk_level, "trend_stability": trend_stability, "momentum_score": momentum},
@@ -106,6 +185,8 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
                 "put_oi": put_oi,
                 "atm_call_iv": call_iv,
                 "atm_put_iv": put_iv,
+                "contract_signals": contract_signals,
+                "strongest_oi_signal": strongest_oi_signal,
             },
             "smart_scalping": {"status": "ready" if scalp_ready else "pending", "signal": scalp_signal, "score": bull_score if scalp_type == "CE" else bear_score, "contract_type": scalp_type if scalp_type in {"CE", "PE"} else None},
         },
