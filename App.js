@@ -98,7 +98,15 @@ async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStr
   const bull=(trendUp?25:0)+(priceUp?15:0)+(oiReady&&Number(contract.oi_change)>0&&selectedType==='CE'?20:0)+(greeksReady&&Number(contract.delta)>0.35?15:0)+(volumeReady?15:0)+(risk<35?10:risk<65?5:0);
   const bear=(trendDown?25:0)+(priceDown?15:0)+(oiReady&&Number(contract.oi_change)>0&&selectedType==='PE'?20:0)+(greeksReady&&Number(contract.delta)<-0.35?15:0)+(volumeReady?15:0)+(risk<35?10:risk<65?5:0);
   const scalpReady=ai.status==='live'&&valid(risk)&&risk<65&&oiReady&&greeksReady&&volumeReady&&decisionPayload?.status==='ready';
-  const scalp=scalpReady&&decisionPayload.smart_trade_signal==='BUY CE'&&selectedType==='CE'&&bull>=75?'BUY CE':scalpReady&&decisionPayload.smart_trade_signal==='BUY PE'&&selectedType==='PE'&&bear>=75?'BUY PE':'WAIT';
+  let scalpDecision=decisionPayload;
+  if(scalpReady){
+   try{
+    const scalpResponse=await fetch('https://fyers-smart-ai-1.onrender.com/decision/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({indicators:analysis?.shared_indicators||ind,market_bias:ai.market_bias,risk_score:risk,option_pcr:chainLive&&valid(pcr)?pcr:null,data_validation:analysis?.data_validation||null,tool_inputs:{breakout_status:breakout,support:ind.support,resistance:ind.resistance,sentiment_ready:usable.length>0,sentiment_label:sentimentLabel,sentiment_up:sentimentUp,sentiment_down:sentimentDown,scalp_data_ready:true,scalp_type:selectedType,scalp_bull_score:bull,scalp_bear_score:bear,option_chain_confirmation:{ready:optionConfirmationReady,call_oi:optionChain?.summary?.call_oi??null,put_oi:optionChain?.summary?.put_oi??null,atm_call_iv:atmCall?.iv??null,atm_put_iv:atmPut?.iv??null}}})});
+    if(scalpResponse.ok)scalpDecision=await scalpResponse.json();
+   }catch(e){}
+  }
+  const centralScalp=scalpDecision?.tool_contexts?.smart_scalping;
+  const scalp=centralScalp?.status==='ready'?centralScalp.signal:'WAIT';
   if(scalpReady)await notifyOnStateChange('scalping',scalp,'AI Smart Scalping',scalp+' • '+selectedStrike+' '+selectedType+' • Score '+(selectedType==='CE'?bull:bear)+'/100',false);
  }
 }
