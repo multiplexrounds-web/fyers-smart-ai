@@ -113,7 +113,13 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     risk_level = "PENDING" if not ready else "HIGH" if risk >= 65 else "MODERATE" if risk >= 35 else "LOW"
 
     sentiment_ready = tools.get("sentiment_ready") is True
-    sentiment = tools.get("sentiment_label") if sentiment_ready else "WAITING"
+    advances = _number(tools.get("sentiment_up"))
+    declines = _number(tools.get("sentiment_down"))
+    breadth_total = (advances or 0) + (declines or 0)
+    if sentiment_ready and breadth_total > 0:
+        sentiment = "BULLISH" if advances / breadth_total >= 0.6 else "BEARISH" if declines / breadth_total >= 0.6 else "NEUTRAL"
+    else:
+        sentiment = tools.get("sentiment_label") if sentiment_ready else "WAITING"
     if sentiment not in {"BULLISH", "BEARISH", "NEUTRAL"}:
         sentiment = "WAITING"
 
