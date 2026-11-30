@@ -162,6 +162,7 @@ export default function App(){
  useEffect(()=>{const animation=Animated.loop(Animated.sequence([Animated.timing(livePulse,{toValue:0.2,duration:550,useNativeDriver:true}),Animated.timing(livePulse,{toValue:1,duration:550,useNativeDriver:true})]));animation.start();return()=>animation.stop();},[livePulse]);
  const [page,setPage]=useState('home'),[theme,setTheme]=useState(0),[themeReady,setThemeReady]=useState(false),[lang,setLang]=useState(0),[time,setTime]=useState(new Date()),[notify,setNotify]=useState(false),[finger,setFinger]=useState(false),[selectedFont,setSelectedFont]=useState('Roboto'),[fontScale,setFontScale]=useState(1);
  const [centralDecision,setCentralDecision]=useState(null);
+ const [smartScalpDecision,setSmartScalpDecision]=useState(null);
  const [notifyPrefs,setNotifyPrefs]=useState({trade:true,breakout:true,option:true,levels:true,sentiment:true,scalping:true}),[notifySound,setNotifySound]=useState(true),[notifyVibration,setNotifyVibration]=useState(true);
  const [selectedIndex,setSelectedIndex]=useState('NIFTY');
  const [marketQuotes,setMarketQuotes]=useState({});
@@ -243,6 +244,7 @@ export default function App(){
  const riskScore=aiReady&&aiAnalysis.risk_score!==null&&aiAnalysis.risk_score!==undefined&&Number.isFinite(Number(aiAnalysis.risk_score))?Math.max(0,Math.min(100,Number(aiAnalysis.risk_score))):null;
  const riskLevel=riskScore===null?'Awaiting data':aiRiskLevel(riskScore);
  const scalpCandles=marketAnalysis?.candles||[];
+ useEffect(()=>{let active=true;if(!marketAnalysis||!optionChain){setSmartScalpDecision(null);return()=>{active=false;};}const resolution=String(marketAnalysis.resolution||analysisResolution);const suppliedTimeframes=["1","3","5"].includes(resolution)?{[resolution]:marketAnalysis.candles||[]}:{};fetch("https://fyers-smart-ai-1.onrender.com/smart-scalping/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({timeframes:suppliedTimeframes,market_bias:aiAnalysis.market_bias,risk_score:riskScore,option_chain:optionChain,spot:optionSpot,option_chain_age_seconds:null})}).then(response=>response.json()).then(data=>{if(active)setSmartScalpDecision(data);}).catch(()=>{if(active)setSmartScalpDecision({status:"pending",signal:"WAIT",reasons:["Scalping decision service unavailable."]});});return()=>{active=false;};},[marketAnalysis,optionChain,optionSpot,aiAnalysis.market_bias,riskScore,analysisResolution]);
  const scalpLast=scalpCandles[scalpCandles.length-1]||null;
  const scalpPrev=scalpCandles[scalpCandles.length-2]||null;
  const scalpSpot=Number(scalpLast?.close);
@@ -417,23 +419,27 @@ export default function App(){
 <Card title="RISK METER"><Row label="Current risk" value={centralRiskScore!==null&&centralRiskScore!==undefined?aiRiskLevel(centralRiskScore):'NOT AVAILABLE'}/><View style={s.barTrack}><View style={[s.barFill,{width:centralRiskScore!==null&&centralRiskScore!==undefined?Math.min(100,Number(centralRiskScore)||0)+'%':'0%'}]}/></View></Card>
 <Card title="TECHNICAL SIGNALS"><Row label="RSI" value={showMetric(analysisIndicators.rsi14)}/><Row label="MACD" value={showMetric(analysisIndicators.macd,4)}/><Row label="VWAP" value={showMetric(analysisIndicators.vwap)}/><Row label="EMA 20 / 50" value={showMetric(analysisIndicators.ema20)+' / '+showMetric(analysisIndicators.ema50)}/><Row label="Volume" value={showMetric(analysisIndicators.volume,0)}/></Card>
  </>:page==='scalping'?<>
- <Card title="AI SMART SCALPING" extra={<AppText style={optionChainStatus==='live'&&aiReady?s.green:s.accent}>{optionChainStatus==='live'&&aiReady?'● LIVE':'● WAITING'}</AppText>}>
+ <Card title="SMART AI SCALPING ENGINE" extra={<AppText style={smartScalpDecision?.status==='ready'?s.green:s.accent}>{smartScalpDecision?.status==='ready'?'● READY':'● NO TRADE ZONE'}</AppText>}>
   <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:8}}>
-   <View style={{flex:1}}><AppText style={{fontSize:19,fontWeight:'900',color:fg}}>AI Smart Scalping</AppText><AppText style={s.settingDesc}>Smart AI • Live Analysis • Manual Strike</AppText></View>
+   <View style={{flex:1}}><AppText style={{fontSize:19,fontWeight:'900',color:fg}}>AI Smart Scalping</AppText><AppText style={s.settingDesc}>INTELLIGENT MODE • AI AUTOMATIC STRIKE • MULTI-TIMEFRAME</AppText></View>
    <View style={{backgroundColor:card,borderRadius:12,padding:10,borderWidth:1,borderColor:accent+'66'}}><AppText style={{fontSize:11,color:green,fontWeight:'900'}}>● {quoteStatus==='live'?'LIVE':'DATA STATUS'}</AppText><AppText style={{fontSize:17,color:fg,fontWeight:'900'}}>{selectedIndex}</AppText><AppText style={{fontSize:12,color:fg}}>{showMetric(scalpSpot)}</AppText></View>
   </View>
   <Row label="Option chain" value={optionChainStatus==='live'?'FYERS LIVE':optionChainStatus.toUpperCase()}/>
   <Row label="Nearest expiry" value={String(optionExpiry)}/>
   <Row label="PCR / Max Pain" value={optionFmt(optionSummary.pcr,3)+' / '+optionFmt(optionSummary.max_pain)}/>
  </Card>
- <Card title="SELECT CONTRACT • MANUAL SELECTION">
-  <AppText style={s.eyebrow}>OPTION TYPE</AppText>
-  <View style={s.wrap}>{['CE','PE'].map(x=><TouchableOpacity key={x} onPress={()=>{setScalpType(x);SecureStore.setItemAsync('vgrow_scalp_type',x).catch(()=>{});}} style={[s.chip,{minWidth:92,alignItems:'center',borderColor:scalpType===x?accent:'#77847766',backgroundColor:scalpType===x?accent+'28':'transparent'}]}><AppText style={[s.chipText,{fontSize:14,color:scalpType===x?accent:fg}]}>{x}{scalpType===x?' ✓':''}</AppText></TouchableOpacity>)}</View>
-  <AppText style={s.eyebrow}>SELECT STRIKE FROM COMPLETE OPTION CHAIN</AppText>
-  <View style={s.wrap}>{optionNearby.map(k=><TouchableOpacity key={k} onPress={()=>{setScalpStrike(k);SecureStore.setItemAsync('vgrow_scalp_strike',String(k)).catch(()=>{});}} style={[s.chip,{borderColor:Number(scalpStrike)===k?accent:'#77847766',backgroundColor:Number(scalpStrike)===k?accent+'28':'transparent'}]}><AppText style={[s.chipText,{color:Number(scalpStrike)===k?accent:fg}]}>{optionFmt(k)}{Number(scalpStrike)===k?' ✓':''}</AppText></TouchableOpacity>)}</View>
-  <Row label="Selected contract" value={scalpContract?optionFmt(scalpContract.strike_price)+' '+scalpType:'Choose CE/PE and strike'}/>
-  <Row label="Entry premium (LTP)" value={showMetric(scalpContract?.ltp)}/>
+ <Card title="AI AUTOMATIC STRIKE SELECTION">
+  <Row label="Strike selection" value="AI AUTOMATIC"/>
+  <Row label="Required timeframes" value="1m + 3m + 5m"/>
+  <Row label="Engine signal" value={smartScalpDecision?.signal||'WAIT'}/>
+  <Row label="Selected contract" value={smartScalpDecision?.selected_contract?String(smartScalpDecision.selected_contract.strike_price)+' '+smartScalpDecision.selected_contract.option_type:'--'}/>
+  <Row label="Trade Quality Score" value={smartScalpDecision?.trade_quality_score!==null&&smartScalpDecision?.trade_quality_score!==undefined?String(smartScalpDecision.trade_quality_score)+'/100':'--'}/>
+  <Row label="Entry / Stop Loss" value={smartScalpDecision?.entry!==null&&smartScalpDecision?.entry!==undefined?showMetric(smartScalpDecision.entry)+' / '+showMetric(smartScalpDecision.stop_loss):'--'}/>
+  <Row label="Target 1 / Target 2" value={smartScalpDecision?.target_1!==null&&smartScalpDecision?.target_1!==undefined?showMetric(smartScalpDecision.target_1)+' / '+showMetric(smartScalpDecision.target_2):'--'}/>
+  {(smartScalpDecision?.reasons||['Waiting for verified multi-timeframe inputs.']).map((reason,index)=><AppText key={'scalp-reason-'+index} style={s.settingDesc}>• {reason}</AppText>)}
+  <AppText style={s.settingDesc}>No Trade Zone is enabled. Missing timeframe snapshots or unverified option-chain freshness keep the signal at WAIT.</AppText>
  </Card>
+</Card>
  <Card title={'OPTION CHAIN • '+selectedIndex} extra={<AppText style={optionChainStatus==='live'?s.green:s.accent}>{optionChainStatus==='live'?'● FYERS LIVE':'● '+optionChainStatus.toUpperCase()}</AppText>}>
   <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
    <View><AppText style={{fontSize:16,fontWeight:'900',color:fg}}>{selectedIndex}</AppText><AppText style={s.settingDesc}>Spot {optionFmt(optionSpot,2)}</AppText></View>
