@@ -155,7 +155,6 @@ function perfDateKey(date){const y=date.getFullYear(),m=String(date.getMonth()+1
 function perfFormatDate(key){const [y,m,d]=String(key).split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});}
 function LiveClock({fontFamily,fontScale,accent,muted}) {
  const [time,setTime]=useState(()=>new Date());
- useEffect(()=>{const id=setInterval(()=>setTime(new Date()),1000);return()=>clearInterval(id)},[]);
  return <View style={{alignItems:'flex-end',flexShrink:0,minWidth:112,paddingLeft:6}}>
   <RNText style={{fontFamily,fontSize:14*fontScale,fontWeight:'900',color:accent}}>{time.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true})}</RNText>
   <RNText style={{fontFamily,fontSize:12*fontScale,fontWeight:'700',color:muted}}>{time.toLocaleDateString([], {day:'2-digit',month:'short',year:'numeric'})}</RNText>
