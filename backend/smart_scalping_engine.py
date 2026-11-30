@@ -189,6 +189,30 @@ def build_smart_scalping_decision(payload):
         reasons.append(f"No {option_type} contract has complete Greeks, positive liquidity and confirming OI.")
         return _wait(reasons, timeframe_results)
 
+    preferred_oi = sum(max(0, _number(row.get("oi_change")) or 0) for row in rows
+                       if isinstance(row, dict) and row.get("option_type") == option_type)
+    opposing_type = "PE" if option_type == "CE" else "CE"
+    opposing_oi = sum(max(0, _number(row.get("oi_change")) or 0) for row in rows
+                      if isinstance(row, dict) and row.get("option_type") == opposing_type)
+    if opposing_oi >= preferred_oi:
+        reasons.append("CE/PE open-interest buildup is conflicting or does not confirm the selected direction.")
+        return _wait(reasons, timeframe_results)
+
+    recent_ranges = []
+    for candle in final_candles[-21:]:
+        high, low = _number(candle.get("high")), _number(candle.get("low"))
+        if high is None or low is None:
+            recent_ranges = []
+            break
+        recent_ranges.append(high - low)
+    if len(recent_ranges) < 21:
+        reasons.append("Insufficient verified candle ranges for volatility-spike validation.")
+        return _wait(reasons, timeframe_results)
+    baseline = sum(recent_ranges[:-1]) / len(recent_ranges[:-1])
+    if baseline <= 0 or recent_ranges[-1] > baseline * 2.5:
+        reasons.append("Sudden volatility spike detected; entry timing is unsafe.")
+        return _wait(reasons, timeframe_results)
+
     candidates.sort(key=lambda x: (x["distance"], -x["volume"], -x["oi_change"]))
     selected = candidates[0]
     premium = selected["ltp"]
