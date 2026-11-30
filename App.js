@@ -481,13 +481,15 @@ export default function App(){
   </View>
   <AppText style={s.settingDesc}>Tap Call or Put value to select its strike and side. All strikes returned by FYERS are shown. Missing data remains --.</AppText>
  </Card>
- <Card title="AI SMART DECISION" extra={<AppText style={scalpDataReady?s.green:s.accent}>{scalpDataReady?'LIVE INPUTS':'WAITING FOR DATA'}</AppText>}>
-  <AppText style={{fontSize:27,fontWeight:'900',color:scalpSignal==='BUY CE'?green:scalpSignal==='BUY PE'?'#F06B72':accent,textAlign:'center',paddingVertical:12}}>{scalpSignal}</AppText>
-  <Row label="Selected contract" value={scalpContract?optionFmt(scalpContract.strike_price)+' '+scalpType:'--'}/>
-  <Row label="Adaptive confirmation score (not win probability)" value={centralScalpContext?.status==='ready'?aiValue(centralScalpContext.score)+'/100':'--'}/><Row label="Market condition" value={scalpMarketCondition}/><Row label="Selected strategy" value={scalpSelectedStrategy}/><Row label="Other confirmations" value={(scalpDirection==='BULLISH'?scalpBullSetups:scalpBearSetups).join(', ')||'None'}/>
-  <Row label="Market sentiment" value={aiReady?aiValue(aiAnalysis.market_bias):'WAITING'}/>
+ <Card title="SMART AI ENGINE DECISION" extra={<AppText style={smartScalpDecision?.status==='ready'?s.green:s.accent}>{smartScalpDecision?.status==='ready'?'● VERIFIED SETUP':'● WAIT'}</AppText>}>
+  <AppText style={{fontSize:27,fontWeight:'900',color={smartScalpDecision?.signal==='BUY CE'?green:smartScalpDecision?.signal==='BUY PE'?'#F06B72':accent},textAlign:'center',paddingVertical:12}}>{smartScalpDecision?.signal||'WAIT'}</AppText>
+  <Row label="AI selected contract" value={smartScalpDecision?.selected_contract?String(smartScalpDecision.selected_contract.strike_price)+' '+smartScalpDecision.selected_contract.option_type:'--'}/>
+  <Row label="Trade Quality Score" value={smartScalpDecision?.trade_quality_score!==null&&smartScalpDecision?.trade_quality_score!==undefined?String(smartScalpDecision.trade_quality_score)+'/100':'--'}/>
+  <Row label="Market bias" value={smartScalpDecision?.direction||'PENDING'}/>
+  <Row label="Entry / Stop Loss" value={smartScalpDecision?.entry!==null&&smartScalpDecision?.entry!==undefined?showMetric(smartScalpDecision.entry)+' / '+showMetric(smartScalpDecision.stop_loss):'--'}/>
+  <Row label="Target 1 / Target 2" value={smartScalpDecision?.target_1!==null&&smartScalpDecision?.target_1!==undefined?showMetric(smartScalpDecision.target_1)+' / '+showMetric(smartScalpDecision.target_2):'--'}/>
   <Row label="Risk" value={riskScore===null?'--':riskScore+'/100 • '+riskLevel}/>
-  <Row label="Reason" value={scalpSignalReason}/>
+  <Row label="Decision explanation" value={(smartScalpDecision?.reasons||['Waiting for verified 1m, 3m and 5m inputs.']).join(' ')}/>
  </Card>
  <Card title="ADAPTIVE INDEX ENTRY / RISK LEVELS">
   <Row label="Index entry" value={showMetric(scalpIndexEntry)}/>
