@@ -135,12 +135,39 @@ def build_smart_scalping_decision(payload):
         return _wait(reasons, timeframe_results)
 
     direction = timeframe_directions[0]
+    expected_signal = "BUY CE" if direction == "BULLISH" else "BUY PE"
+
+    # Require the already-computed Central Decision Engine result. This module
+    # consumes its context only; it never calls or duplicates the central engine.
+    central = payload.get("central_decision")
+    if not isinstance(central, dict) or central.get("status") != "ready":
+        reasons.append("Central Decision Engine context is missing or not ready.")
+        return _wait(reasons, timeframe_results)
+
+    central_contexts = central.get("tool_contexts") or {}
+    central_trend = central_contexts.get("trend_detection") or {}
+    central_breakout = central_contexts.get("breakout_detection") or {}
+    central_option = central_contexts.get("option_chain") or {}
+    central_risk = central_contexts.get("risk_meter") or {}
+
     market_bias = payload.get("market_bias")
     if market_bias not in {"BULLISH", "BEARISH"} or market_bias != direction:
         reasons.append("FYERS AI market bias is missing, sideways or conflicts with multi-timeframe trend.")
-    risk = _number(payload.get("risk_score"))
-    if risk is None or risk >= 65 or risk < 0:
-        reasons.append("Market risk is missing or too high.")
+    if central.get("market_bias") != direction:
+        reasons.append("Central Decision Engine market bias conflicts with the scalping trend.")
+    if central_trend.get("status") != "ready" or central_trend.get("signal") != direction:
+        reasons.append("Central shared-indicator trend confirmation is missing or conflicts.")
+    if central_breakout.get("status") != ("BREAKOUT" if direction == "BULLISH" else "BREAKDOWN"):
+        reasons.append("Central breakout context does not confirm the multi-timeframe direction.")
+    if central_option.get("status") != "ready" or central_option.get("oi_confirmation") != "CONFIRMED" or central_option.get("oi_direction") != direction:
+        reasons.append("Central option-chain OI confirmation is missing or conflicts.")
+    if central.get("smart_trade_signal") != expected_signal:
+        reasons.append("Central Smart Trade Decision does not confirm the same CE/PE direction.")
+
+    risk = _number(central_risk.get("score"))
+    supplied_risk = _number(payload.get("risk_score"))
+    if risk is None or risk >= 65 or risk < 0 or supplied_risk is None or supplied_risk >= 65:
+        reasons.append("Central market risk is missing or too high.")
     chain = payload.get("option_chain") or {}
     if chain.get("status") != "live":
         reasons.append("Live option chain is unavailable.")
@@ -244,7 +271,15 @@ def build_smart_scalping_decision(payload):
         "entry": premium, "stop_loss": stop, "target_1": target1, "target_2": target2,
         "trade_quality_score": score, "timeframes": timeframe_results,
         "breakout": breakout, "volume_ratio": round(volume_ratio, 2),
-        "reasons": ["1m, 3m and 5m trends aligned.", "Volume-confirmed 5m breakout.", "Option Greeks, liquidity and OI confirmation available."],
+        "central_engine_confirmation": {
+            "market_bias": central.get("market_bias"),
+            "trend": central_trend.get("signal"),
+            "breakout": central_breakout.get("status"),
+            "option_oi": central_option.get("oi_confirmation"),
+            "smart_trade_signal": central.get("smart_trade_signal"),
+            "risk_score": risk,
+        },
+        "reasons": ["1m, 3m and 5m trends aligned.", "Central Decision Engine trend, breakout, OI and Smart Trade Decision agree.", "Volume-confirmed 5m breakout with complete option Greeks and liquidity."],
         "order_execution": False, "mode_read_only": True,
     }
 
