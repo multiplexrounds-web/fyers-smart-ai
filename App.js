@@ -490,7 +490,6 @@ export default function App(){
   <Row label="Risk" value={riskScore===null?'--':riskScore+'/100 • '+riskLevel}/>
   <Row label="Decision explanation" value={(smartScalpDecision?.reasons||['Waiting for verified 1m, 3m and 5m inputs.']).join(' ')}/>
  </Card>
-</Card>
  <Card title="TECHNICAL + OPTION GREEKS">
   <Row label="EMA 20 / EMA 50" value={showMetric(analysisIndicators.ema20)+' / '+showMetric(analysisIndicators.ema50)}/>
   <Row label="RSI / MACD" value={showMetric(analysisIndicators.rsi14)+' / '+showMetric(analysisIndicators.macd,4)}/>
