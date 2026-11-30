@@ -478,7 +478,7 @@ export default function App(){
    <AppText style={s.settingDesc}>ATM {optionFmt(optionAtm)} • PCR {optionFmt(optionSummary.pcr,3)}</AppText>
    <AppText style={s.settingDesc}>Max Pain {optionFmt(optionSummary.max_pain)}</AppText>
   </View>
-  <AppText style={s.settingDesc}>Tap Call or Put value to select its strike and side. All strikes returned by FYERS are shown. Missing data remains --.</AppText>
+  <AppText style={s.settingDesc}>The AI engine automatically ranks eligible CE/PE contracts from the returned chain. Missing Greeks or incomplete data keeps the signal at WAIT.</AppText>
  </Card>
  <Card title="SMART AI ENGINE DECISION" extra={<AppText style={smartScalpDecision?.status==='ready'?s.green:s.accent}>{smartScalpDecision?.status==='ready'?'● VERIFIED SETUP':'● WAIT'}</AppText>}>
   <AppText style={{fontSize:27,fontWeight:'900',color:smartScalpDecision?.signal==='BUY CE'?green:smartScalpDecision?.signal==='BUY PE'?'#F06B72':accent,textAlign:'center',paddingVertical:12}}>{smartScalpDecision?.signal||'WAIT'}</AppText>
@@ -490,16 +490,7 @@ export default function App(){
   <Row label="Risk" value={riskScore===null?'--':riskScore+'/100 • '+riskLevel}/>
   <Row label="Decision explanation" value={(smartScalpDecision?.reasons||['Waiting for verified 1m, 3m and 5m inputs.']).join(' ')}/>
  </Card>
- <Card title="ADAPTIVE INDEX ENTRY / RISK LEVELS">
-  <Row label="Index entry" value={showMetric(scalpIndexEntry)}/>
-  <Row label="ATR-based target (1.5R)" value={scalpIndexTarget===null?'--':showMetric(scalpIndexTarget)}/>
-  <Row label="ATR-based stop loss (1R)" value={scalpIndexStop===null?'--':showMetric(scalpIndexStop)}/>
- </Card>
- <Card title="OPTION PREMIUM TARGET / STOP LOSS">
-  <Row label="Option entry" value={showMetric(scalpPremiumEntry)}/>
-  <Row label="Premium target (+30%)" value={scalpPremiumTarget===null?'--':showMetric(scalpPremiumTarget)}/>
-  <Row label="Premium stop loss (-20%)" value={scalpPremiumStop===null?'--':showMetric(scalpPremiumStop)}/>
- </Card>
+</Card>
  <Card title="TECHNICAL + OPTION GREEKS">
   <Row label="EMA 20 / EMA 50" value={showMetric(analysisIndicators.ema20)+' / '+showMetric(analysisIndicators.ema50)}/>
   <Row label="RSI / MACD" value={showMetric(analysisIndicators.rsi14)+' / '+showMetric(analysisIndicators.macd,4)}/>
