@@ -161,8 +161,9 @@ def build_smart_scalping_decision(payload):
         reasons.append("Central breakout context does not confirm the multi-timeframe direction.")
     if central_option.get("status") != "ready" or central_option.get("oi_confirmation") != "CONFIRMED" or central_option.get("oi_direction") != direction:
         reasons.append("Central option-chain OI confirmation is missing or conflicts.")
-    if central.get("smart_trade_signal") != expected_signal:
-        reasons.append("Central Smart Trade Decision does not confirm the same CE/PE direction.")
+    central_trade_signal = central.get("smart_trade_signal", "WAIT")
+    if central_trade_signal not in {"WAIT", expected_signal}:
+        reasons.append("Central Smart Trade Decision conflicts with the scalping CE/PE direction.")
 
     risk = _number(central_risk.get("score"))
     supplied_risk = _number(payload.get("risk_score"))
@@ -276,7 +277,7 @@ def build_smart_scalping_decision(payload):
             "trend": central_trend.get("signal"),
             "breakout": central_breakout.get("status"),
             "option_oi": central_option.get("oi_confirmation"),
-            "smart_trade_signal": central.get("smart_trade_signal"),
+            "smart_trade_signal": central_trade_signal,
             "risk_score": risk,
         },
         "reasons": ["1m, 3m and 5m trends aligned.", "Central Decision Engine trend, breakout, OI and Smart Trade Decision agree.", "Volume-confirmed 5m breakout with complete option Greeks and liquidity."],
