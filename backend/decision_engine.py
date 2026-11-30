@@ -153,7 +153,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     elif scalp_ready and scalp_type == "PE" and trade == "BUY PE" and bear_score is not None and bear_score >= 75:
         scalp_signal = "BUY PE"
 
-    option_verdict = "PENDING" if not (valid_pcr and oi_iv_ready) else "BULLISH" if oi_direction == "BULLISH" else "BEARISH" if oi_direction == "BEARISH" else "SIDEWAYS"
+    option_verdict = "PENDING" if not (valid_pcr and oi_ready) else "BULLISH" if oi_direction == "BULLISH" else "BEARISH" if oi_direction == "BEARISH" else "SIDEWAYS"
 
     return {
         "status": "ready" if ready else "pending",
