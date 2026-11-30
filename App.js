@@ -481,7 +481,7 @@ export default function App(){
   <AppText style={s.settingDesc}>Tap Call or Put value to select its strike and side. All strikes returned by FYERS are shown. Missing data remains --.</AppText>
  </Card>
  <Card title="SMART AI ENGINE DECISION" extra={<AppText style={smartScalpDecision?.status==='ready'?s.green:s.accent}>{smartScalpDecision?.status==='ready'?'● VERIFIED SETUP':'● WAIT'}</AppText>}>
-  <AppText style={{fontSize:27,fontWeight:'900',color={smartScalpDecision?.signal==='BUY CE'?green:smartScalpDecision?.signal==='BUY PE'?'#F06B72':accent},textAlign:'center',paddingVertical:12}}>{smartScalpDecision?.signal||'WAIT'}</AppText>
+  <AppText style={{fontSize:27,fontWeight:'900',color:smartScalpDecision?.signal==='BUY CE'?green:smartScalpDecision?.signal==='BUY PE'?'#F06B72':accent,textAlign:'center',paddingVertical:12}}>{smartScalpDecision?.signal||'WAIT'}</AppText>
   <Row label="AI selected contract" value={smartScalpDecision?.selected_contract?String(smartScalpDecision.selected_contract.strike_price)+' '+smartScalpDecision.selected_contract.option_type:'--'}/>
   <Row label="Trade Quality Score" value={smartScalpDecision?.trade_quality_score!==null&&smartScalpDecision?.trade_quality_score!==undefined?String(smartScalpDecision.trade_quality_score)+'/100':'--'}/>
   <Row label="Market bias" value={smartScalpDecision?.direction||'PENDING'}/>
