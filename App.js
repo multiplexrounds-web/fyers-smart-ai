@@ -439,7 +439,6 @@ export default function App(){
   {(smartScalpDecision?.reasons||['Waiting for verified multi-timeframe inputs.']).map((reason,index)=><AppText key={'scalp-reason-'+index} style={s.settingDesc}>• {reason}</AppText>)}
   <AppText style={s.settingDesc}>No Trade Zone is enabled. Missing timeframe snapshots or unverified option-chain freshness keep the signal at WAIT.</AppText>
  </Card>
-</Card>
  <Card title={'OPTION CHAIN • '+selectedIndex} extra={<AppText style={optionChainStatus==='live'?s.green:s.accent}>{optionChainStatus==='live'?'● FYERS LIVE':'● '+optionChainStatus.toUpperCase()}</AppText>}>
   <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
    <View><AppText style={{fontSize:16,fontWeight:'900',color:fg}}>{selectedIndex}</AppText><AppText style={s.settingDesc}>Spot {optionFmt(optionSpot,2)}</AppText></View>
