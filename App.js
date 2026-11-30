@@ -164,6 +164,7 @@ export default function App(){
  const [centralDecision,setCentralDecision]=useState(null);
  const [notifyPrefs,setNotifyPrefs]=useState({trade:true,breakout:true,option:true,levels:true,sentiment:true,scalping:true}),[notifySound,setNotifySound]=useState(true),[notifyVibration,setNotifyVibration]=useState(true);
  const [selectedIndex,setSelectedIndex]=useState('NIFTY');
+ const [marketQuotes,setMarketQuotes]=useState({});
  const [optionChain,setOptionChain]=useState(null);
  const [optionChainStatus,setOptionChainStatus]=useState('connecting');
  const [optionSignalHistory,setOptionSignalHistory]=useState([]);
@@ -180,7 +181,8 @@ export default function App(){
  const optionUnderlying=optionSymbols[selectedIndex];
  const optionRows=optionChain?.options_chain||[];
  const optionSummary=optionChain?.summary||{};
- const optionSpot=optionChain?.underlying_value;
+ const optionQuoteName=selectedIndex==='NIFTY'?'NIFTY 50':selectedIndex==='BANKNIFTY'?'BANK NIFTY':selectedIndex;
+ const optionSpot=Number(optionChain?.underlying_value)>0?Number(optionChain.underlying_value):(Number(marketQuotes?.[optionQuoteName]?.last_price)>0?Number(marketQuotes[optionQuoteName].last_price):null);
  const optionExpiry=optionChain?.expiry_data?.[0]?.date||optionChain?.expiry_data?.[0]?.expiry||'--';
  const optionAtm=optionSpot&&optionRows.length?optionRows.reduce((best,row)=>Math.abs(row.strike_price-optionSpot)<Math.abs(best-optionSpot)?row.strike_price:best,optionRows[0].strike_price):null;
  const optionNearby=[...new Set(optionRows.filter(x=>Number(x.strike_price)>0&&['CE','PE'].includes(x.option_type)).map(x=>x.strike_price))].sort((x,y)=>x-y);
@@ -222,7 +224,6 @@ export default function App(){
  const scalpGreeks=['delta','gamma','theta','vega','iv'].every(k=>scalpContract?.[k]!==null&&scalpContract?.[k]!==undefined&&Number.isFinite(Number(scalpContract[k])));
 
 
- const [marketQuotes,setMarketQuotes]=useState({});
  const [quoteStatus,setQuoteStatus]=useState('connecting');
  const [streamStatus,setStreamStatus]=useState('connecting');
  const latestStreamTicks=useRef({});
