@@ -192,7 +192,7 @@ export default function App(){
  const optionFmt=(v,d=0)=>v===null||v===undefined?'--':Number(v).toLocaleString('en-IN',{maximumFractionDigits:d});
  const optionCallOI=Number(optionSummary.call_oi)||0,optionPutOI=Number(optionSummary.put_oi)||0;
  const optionTotalOI=optionCallOI+optionPutOI;
- const optionPcr=Number.isFinite(Number(optionSummary.pcr))?Number(optionSummary.pcr):null;
+ const optionPcr=optionSummary.pcr!==null&&optionSummary.pcr!==undefined&&Number.isFinite(Number(optionSummary.pcr))&&Number(optionSummary.pcr)>=0?Number(optionSummary.pcr):null;
  const optionSentiment=optionPcr===null?'PENDING':optionPcr>=1.2?'BULLISH (PCR)':optionPcr<=0.8?'BEARISH (PCR)':'NEUTRAL (PCR)';
  const optionDominance=optionCallOI===0&&optionPutOI===0?'--':optionPutOI>optionCallOI?'PE OI DOMINANT':optionCallOI>optionPutOI?'CE OI DOMINANT':'BALANCED';
  const scalpContract=optionRows.find(x=>x.strike_price===Number(scalpStrike)&&x.option_type===scalpType)||null;
@@ -215,9 +215,12 @@ export default function App(){
  const optionVega=greekReady('vega')?greekValue('vega'):null;
  const straddle=Number(atmCall?.ltp)>0&&Number(atmPut?.ltp)>0?Number(atmCall.ltp)+Number(atmPut.ltp):null;
  const optionTrend=aiReady&&centralDecision?.tool_contexts?.trend_detection?.status==='ready'?centralDecision.tool_contexts.trend_detection.signal:null;
- const optionVerdictReady=optionLiveReady&&aiReady&&optionPcr!==null&&centralDecision?.tool_contexts?.option_chain?.status==='ready';
- const optionVerdict=optionVerdictReady?(centralDecision.tool_contexts?.option_chain?.verdict||'PENDING'):'PENDING';
- const optionVerdictConfidence=optionVerdictReady?Math.round(Math.min(95,50+Math.abs(optionPcr-1)*25+(optionTrend==='BULLISH'||optionTrend==='BEARISH'?10:0))):null;
+ const verdictBias=String(aiAnalysis?.market_bias||'').toUpperCase();
+ const verdictBiasReady=['BULLISH','BEARISH','SIDEWAYS'].includes(verdictBias);
+ const optionVerdictReady=optionLiveReady&&optionPcr!==null&&verdictBiasReady;
+ const pcrVerdict=optionPcr===null?'PENDING':optionPcr>=1.1?'BULLISH':optionPcr<=0.9?'BEARISH':'SIDEWAYS';
+ const optionVerdict=optionVerdictReady?(verdictBias==='SIDEWAYS'||pcrVerdict==='SIDEWAYS'||verdictBias!==pcrVerdict?'SIDEWAYS':verdictBias):'PENDING';
+ const optionVerdictConfidence=optionVerdictReady?Math.round(Math.min(90,55+Math.min(20,Math.abs(optionPcr-1)*50)+(verdictBias===pcrVerdict?10:0))):null;
  const optionTrendStrength=aiReady&&Number.isFinite(Number(analysisIndicators.rsi14))?Math.round(Math.min(100,Math.abs(Number(analysisIndicators.rsi14)-50)*2)):null;
   const oiSignal=(row)=>{if(!row)return 'PENDING';const signals=centralDecision?.tool_contexts?.option_chain?.contract_signals||[];const match=signals.find(x=>Number(x.strike_price)===Number(row.strike_price)&&x.option_type===row.option_type);return match?.signal||'PENDING';};
  const optionBreakout=centralDecision?.tool_contexts?.breakout_detection?.status||'PENDING';
