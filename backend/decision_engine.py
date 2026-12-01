@@ -55,12 +55,15 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     ) if oi_ready else "PENDING"
     oi_confirmed = oi_ready and oi_direction == bias
 
-    trade = "WAIT"
-    if ready and risk < 65 and valid_pcr and oi_confirmed:
-        if bias == "BULLISH" and pcr >= 0.9:
-            trade = "BUY CE"
-        elif bias == "BEARISH" and pcr <= 1.1:
-            trade = "BUY PE"
+    # Directional trade confirmation is deliberately conservative:
+    # market bias, price direction, trend and breakout must agree with
+    # PCR and option-chain OI. No market data is fetched here.
+    supplied_direction = str(tools.get("market_direction") or "").upper()
+    direction_signal = (
+        "BULLISH" if supplied_direction in {"UP", "UPWARD", "BULLISH"}
+        else "BEARISH" if supplied_direction in {"DOWN", "DOWNWARD", "BEARISH"}
+        else "SIDEWAYS"
+    )
 
     # Central trend confirmation uses the existing shared indicator values.
     trend_checks = {
@@ -104,6 +107,60 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         supplied_breakout = tools.get("breakout_status")
         if supplied_breakout in {"BREAKOUT", "BREAKDOWN", "NO CONFIRMED BREAKOUT"}:
             breakout = supplied_breakout
+
+    # Count independent directional confirmations after trend and breakout
+    # have been derived from the already-supplied snapshot.
+    bullish_confirmations = 0
+    bearish_confirmations = 0
+    if bias == "BULLISH":
+        bullish_confirmations += 1
+    elif bias == "BEARISH":
+        bearish_confirmations += 1
+    if direction_signal == "BULLISH":
+        bullish_confirmations += 1
+    elif direction_signal == "BEARISH":
+        bearish_confirmations += 1
+    if trend_confirmations >= 2:
+        if trend_signal == "BULLISH":
+            bullish_confirmations += 1
+        elif trend_signal == "BEARISH":
+            bearish_confirmations += 1
+    if breakout == "BREAKOUT":
+        bullish_confirmations += 1
+    elif breakout == "BREAKDOWN":
+        bearish_confirmations += 1
+
+    bullish_pcr = valid_pcr and pcr >= 1.1
+    bearish_pcr = valid_pcr and pcr <= 0.9
+    trade = "WAIT"
+    trade_reason = "Waiting for at least two aligned directional confirmations."
+    trade_oi_confirmed = False
+    if not ready or risk >= 65:
+        trade_reason = "Risk is unavailable or too high; no trade signal."
+    elif not valid_pcr:
+        trade_reason = "Valid option-chain PCR is unavailable."
+    elif not oi_ready:
+        trade_reason = "Call/Put open-interest confirmation is unavailable."
+    elif 0.9 < pcr < 1.1:
+        trade_reason = "PCR is neutral; directional option-chain confirmation is insufficient."
+    elif bullish_confirmations >= 2 and bearish_confirmations == 0 and bullish_pcr and oi_direction == "BULLISH":
+        trade = "BUY CE"
+        trade_oi_confirmed = True
+        trade_reason = "Bullish direction, trend/bias confirmation, PCR and Put OI are aligned."
+    elif bearish_confirmations >= 2 and bullish_confirmations == 0 and bearish_pcr and oi_direction == "BEARISH":
+        trade = "BUY PE"
+        trade_oi_confirmed = True
+        trade_reason = "Bearish direction, trend/bias confirmation, PCR and Call OI are aligned."
+    elif bullish_confirmations and bearish_confirmations:
+        trade_reason = "Directional signals conflict; WAIT until they align."
+    elif bullish_confirmations >= 2 and not bullish_pcr:
+        trade_reason = "Bullish price signals are not confirmed by bullish PCR."
+    elif bearish_confirmations >= 2 and not bearish_pcr:
+        trade_reason = "Bearish price signals are not confirmed by bearish PCR."
+    elif bullish_confirmations >= 2 and oi_direction != "BULLISH":
+        trade_reason = "Bullish price signals conflict with option-chain OI."
+    elif bearish_confirmations >= 2 and oi_direction != "BEARISH":
+        trade_reason = "Bearish price signals conflict with option-chain OI."
 
     support = _number(tools.get("support", indicators.get("support")))
     resistance = _number(tools.get("resistance", indicators.get("resistance")))
