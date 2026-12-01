@@ -120,7 +120,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         bullish_confirmations += 1
     elif direction_signal == "BEARISH":
         bearish_confirmations += 1
-    if trend_confirmations >= 2:
+    if trend_confirmations >= 2 and bull_votes != bear_votes:
         if trend_signal == "BULLISH":
             bullish_confirmations += 1
         elif trend_signal == "BEARISH":
