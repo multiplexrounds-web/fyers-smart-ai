@@ -134,7 +134,6 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     bearish_pcr = valid_pcr and pcr <= 0.9
     trade = "WAIT"
     trade_reason = "Waiting for at least two aligned directional confirmations."
-    trade_oi_confirmed = False
     if not ready or risk >= 65:
         trade_reason = "Risk is unavailable or too high; no trade signal."
     elif not valid_pcr:
@@ -143,24 +142,19 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         trade_reason = "Call/Put open-interest confirmation is unavailable."
     elif 0.9 < pcr < 1.1:
         trade_reason = "PCR is neutral; directional option-chain confirmation is insufficient."
-    elif bullish_confirmations >= 2 and bearish_confirmations == 0 and bullish_pcr and oi_direction == "BULLISH":
+    elif bullish_confirmations >= 2 and bearish_confirmations == 0 and bullish_pcr:
         trade = "BUY CE"
-        trade_oi_confirmed = True
-        trade_reason = "Bullish direction, trend/bias confirmation, PCR and Put OI are aligned."
-    elif bearish_confirmations >= 2 and bullish_confirmations == 0 and bearish_pcr and oi_direction == "BEARISH":
+        trade_reason = "Bullish direction and technical confirmations align with bullish PCR."
+    elif bearish_confirmations >= 2 and bullish_confirmations == 0 and bearish_pcr:
         trade = "BUY PE"
         trade_oi_confirmed = True
-        trade_reason = "Bearish direction, trend/bias confirmation, PCR and Call OI are aligned."
+        trade_reason = "Bearish direction and technical confirmations align with bearish PCR."
     elif bullish_confirmations and bearish_confirmations:
         trade_reason = "Directional signals conflict; WAIT until they align."
     elif bullish_confirmations >= 2 and not bullish_pcr:
         trade_reason = "Bullish price signals are not confirmed by bullish PCR."
     elif bearish_confirmations >= 2 and not bearish_pcr:
         trade_reason = "Bearish price signals are not confirmed by bearish PCR."
-    elif bullish_confirmations >= 2 and oi_direction != "BULLISH":
-        trade_reason = "Bullish price signals conflict with option-chain OI."
-    elif bearish_confirmations >= 2 and oi_direction != "BEARISH":
-        trade_reason = "Bearish price signals conflict with option-chain OI."
 
     support = _number(tools.get("support", indicators.get("support")))
     resistance = _number(tools.get("resistance", indicators.get("resistance")))
@@ -245,7 +239,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
                 "status": "ready" if valid_pcr and oi_ready else "pending",
                 "verdict": option_verdict,
                 "pcr": pcr if valid_pcr else None,
-                "oi_confirmation": "CONFIRMED" if oi_confirmed else "CONFLICT" if oi_ready else "PENDING",
+                "oi_confirmation": "AGGREGATE OI TILT ONLY" if oi_ready else "PENDING",
                 "oi_direction": oi_direction,
                 "call_oi": call_oi,
                 "put_oi": put_oi,
@@ -256,5 +250,5 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
             },
             "smart_scalping": {"status": "ready" if scalp_ready else "pending", "signal": scalp_signal, "score": bull_score if scalp_type == "CE" else bear_score, "contract_type": scalp_type if scalp_type in {"CE", "PE"} else None},
         },
-        "note": "Rule-based central context; existing feature calculations are retained and this is not a calibrated prediction or guarantee of profit.",
+        "note": "PCR is derived from aggregate call/put OI and is not counted as a second independent OI confirmation. Directional trade signals require aligned technical evidence, valid PCR and acceptable risk. This is not a calibrated prediction or guarantee of profit.",
     }
