@@ -139,7 +139,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     elif not valid_pcr:
         trade_reason = "Valid option-chain PCR is unavailable."
     elif not oi_ready:
-        trade_reason = "Call/Put open-interest confirmation is unavailable."
+        trade_reason = "Call/Put open-interest totals are unavailable."
     elif 0.9 < pcr < 1.1:
         trade_reason = "PCR is neutral; directional option-chain confirmation is insufficient."
     elif bullish_confirmations >= 2 and bearish_confirmations == 0 and bullish_pcr:
@@ -147,7 +147,6 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         trade_reason = "Bullish direction and technical confirmations align with bullish PCR."
     elif bearish_confirmations >= 2 and bullish_confirmations == 0 and bearish_pcr:
         trade = "BUY PE"
-        trade_oi_confirmed = True
         trade_reason = "Bearish direction and technical confirmations align with bearish PCR."
     elif bullish_confirmations and bearish_confirmations:
         trade_reason = "Directional signals conflict; WAIT until they align."
