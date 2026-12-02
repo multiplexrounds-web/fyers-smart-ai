@@ -31,8 +31,7 @@
             "./assets/sounds/scalping.wav"
           ]
         }
-      ],
-      "expo-background-task"
+      ]
     ]
   }
 }
