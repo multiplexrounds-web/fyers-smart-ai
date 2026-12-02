@@ -16,7 +16,6 @@
     "expo-secure-store": "~15.0.7",
     "react-native-svg": "15.12.1",
     "@react-native-community/slider": "5.0.1",
-    "expo-notifications": "~0.32.15",
-    "expo-background-task": "~1.0.8"
+    "expo-notifications": "~0.32.15"
   }
 }
