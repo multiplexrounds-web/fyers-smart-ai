@@ -8,7 +8,7 @@ const num = value => value !== null && value !== undefined && Number.isFinite(Nu
 export function analyzeBreakout({ candles = [], indicators = {}, optionChain = null, marketBias = null } = {}) {
   const valid = Array.isArray(candles) ? candles.filter(c => c && num(c.high) !== null && num(c.low) !== null && num(c.close) !== null) : [];
   if (valid.length < 22) return { status: "PENDING", label: "WAITING FOR 22 VERIFIED CANDLES", score: null, direction: null, reasons: ["At least 22 verified candles are required to establish a reference range."], level: null, volumeRatio: null };
-  const last = valid[valid.length - 1], prev = valid[valid.length - 2], history = valid.slice(-21, -1);
+  const last = valid[valid.length - 1], prev = valid[valid.length - 2], history = valid.slice(-22, -2);
   const rangeHigh = Math.max(...history.map(c => Number(c.high)));
   const rangeLow = Math.min(...history.map(c => Number(c.low)));
   const close = Number(last.close), high = Number(last.high), low = Number(last.low);
@@ -54,7 +54,7 @@ export function analyzeBreakout({ candles = [], indicators = {}, optionChain = n
     if (retest) reasons.push("Break level retest held.");
     if (volumeConfirmed) reasons.push("Volume is at least 1.2x the prior 20-candle average.");
     else reasons.push("Breakout/breakdown volume confirmation is missing.");
-    label = score >= 80 && volumeConfirmed && trend && oi ? (up ? "REAL BREAKOUT • CONFIRMED" : "REAL BREAKDOWN • CONFIRMED") : (up ? "BREAKOUT • WAIT FOR CONFIRMATION" : "BREAKDOWN • WAIT FOR CONFIRMATION");
+    label = score >= 80 && volumeConfirmed && trend && oi && retest ? (up ? "REAL BREAKOUT • CONFIRMED" : "REAL BREAKDOWN • CONFIRMED") : (up ? "BREAKOUT • WAIT FOR CONFIRMATION" : "BREAKDOWN • WAIT FOR CONFIRMATION");
   } else {
     reasons.push("The latest candle has not closed beyond the 20-candle reference range.");
     if (close >= rangeHigh * 0.997) reasons.push("Price is testing resistance.");
