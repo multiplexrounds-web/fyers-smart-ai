@@ -5,6 +5,7 @@ import * as BackgroundTask from 'expo-background-task';
 import {SafeAreaView,View,Text as RNText,ScrollView,TouchableOpacity,StatusBar,StyleSheet,Switch,Image,Alert,Animated} from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
+import { analyzeBreakout } from './breakout_intelligence';
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});
 const NOTIFICATION_TYPES=[['trade','AI Smart Trade Decision','BUY CE / BUY PE signals'],['breakout','Breakout / Breakdown','Confirmed market breakouts'],['option','Option Chain AI','Smart Money OI and trap alerts'],['levels','Support & Resistance','Important level alerts'],['sentiment','Market Sentiment','Bullish / Bearish changes'],['scalping','AI Smart Scalping','New valid scalping setups']];
@@ -249,6 +250,7 @@ export default function App(){
  const riskScore=aiReady&&aiAnalysis.risk_score!==null&&aiAnalysis.risk_score!==undefined&&Number.isFinite(Number(aiAnalysis.risk_score))?Math.max(0,Math.min(100,Number(aiAnalysis.risk_score))):null;
  const riskLevel=riskScore===null?'Awaiting data':aiRiskLevel(riskScore);
  const scalpCandles=marketAnalysis?.candles||[];
+ const breakoutIntelligence=analyzeBreakout({candles:scalpCandles,indicators:analysisIndicators,optionChain,marketBias:aiAnalysis.market_bias});
  useEffect(()=>{let active=true;if(!optionChain){setSmartScalpDecision(null);return()=>{active=false;};}fetch("https://fyers-smart-ai-1.onrender.com/smart-scalping/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({timeframes:smartScalpTimeframes||{},market_bias:aiAnalysis.market_bias,risk_score:riskScore,option_chain:optionChain,spot:optionSpot,option_chain_age_seconds:optionChainReceivedAt?Math.max(0,(Date.now()-optionChainReceivedAt)/1000):null,central_decision:centralDecision})}).then(response=>response.json()).then(data=>{if(active)setSmartScalpDecision(data);}).catch(()=>{if(active)setSmartScalpDecision({status:"pending",signal:"WAIT",reasons:["Scalping decision service unavailable."]});});return()=>{active=false;};},[smartScalpTimeframes,optionChain,optionSpot,optionChainReceivedAt,aiAnalysis.market_bias,riskScore,centralDecision]);
  const scalpLast=scalpCandles[scalpCandles.length-1]||null;
  const scalpPrev=scalpCandles[scalpCandles.length-2]||null;
@@ -514,6 +516,31 @@ export default function App(){
   <Row label="Order execution" value="DISABLED"/>
   <Row label="Data source" value="Existing FYERS feed only"/>
   <AppText style={s.settingDesc}>Targets are illustrative reference levels, not guaranteed fills or returns. This section does not place orders.</AppText>
+ </Card>
+ </>:page==='breakout'?<>
+ <Card title="AI BREAKOUT INTELLIGENCE" extra={<AppText style={breakoutIntelligence.status==='READY'?s.green:s.accent}>{breakoutIntelligence.status}</AppText>}>
+  <AppText style={{fontSize:21,fontWeight:'900',color:breakoutIntelligence.direction==='BREAKOUT'||breakoutIntelligence.direction==='FAKE_BREAKDOWN'?green:breakoutIntelligence.direction==='BREAKDOWN'||breakoutIntelligence.direction==='FAKE_BREAKOUT'?'#F06B72':accent,textAlign:'center',paddingVertical:12}}>{breakoutIntelligence.label}</AppText>
+  <Row label="Index" value={selectedIndex}/>
+  <Row label="Timeframe" value={analysisResolution==='D'?'Daily':analysisResolution+' minute'}/>
+  <Row label="Signal score (not accuracy)" value={breakoutIntelligence.score===null?'--':breakoutIntelligence.score+'/100'}/>
+  <Row label="Break level" value={showMetric(breakoutIntelligence.level)}/>
+  <Row label="Reference resistance" value={showMetric(breakoutIntelligence.rangeHigh)}/>
+  <Row label="Reference support" value={showMetric(breakoutIntelligence.rangeLow)}/>
+  <Row label="Volume vs 20-candle average" value={breakoutIntelligence.volumeRatio===null?'--':breakoutIntelligence.volumeRatio+'x'}/>
+  <Row label="Retest confirmation" value={breakoutIntelligence.retest?'HELD':'NOT CONFIRMED'}/>
+  <AppText style={s.eyebrow}>AI REASONS</AppText>
+  {breakoutIntelligence.reasons.map((reason,i)=><Row key={'breakout-reason-'+i} label={'• '+reason}/>)}
+ </Card>
+ <Card title="80% ACCURACY VALIDATION">
+  <Row label="Current signal score" value={breakoutIntelligence.score===null?'--':breakoutIntelligence.score+'/100'}/>
+  <Row label="Verified historical accuracy" value="NOT YET ESTABLISHED"/>
+  <AppText style={s.settingDesc}>80% is a validation target, not a promised result. Accuracy must be measured using historical backtests and forward paper-trading outcomes. No order is placed.</AppText>
+ </Card>
+ <Card title="READ ONLY • DATA SAFETY">
+  <Row label="Data source" value="Existing verified FYERS candle / option snapshots"/>
+  <Row label="Live data integration" value="UNCHANGED"/>
+  <Row label="WebSocket" value="UNCHANGED"/>
+  <Row label="Order execution" value="DISABLED"/>
  </Card>
  </>:page==='performance'?<>
  <Card title="AI PERFORMANCE CENTER" extra={<AppText style={s.green}>● DAILY REPORT</AppText>}>
