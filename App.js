@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import * as Notifications from 'expo-notifications';
-import {SafeAreaView,View,Text as RNText,ScrollView,TextInput,TouchableOpacity,StatusBar,StyleSheet,Switch,Image,Alert,Animated,PanResponder,Dimensions} from 'react-native';
+import {AppState,SafeAreaView,View,Text as RNText,ScrollView,TextInput,TouchableOpacity,StatusBar,StyleSheet,Switch,Image,Alert,Animated,PanResponder,Dimensions} from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { analyzeBreakout } from './breakout_intelligence';
@@ -321,8 +321,127 @@ export default function App(){
  useEffect(()=>{if(!notify||!aiReady)return;const quotes={status:quoteStatus,quotes:Object.values(marketQuotes||{})};processMarketAlerts(selectedIndex,marketAnalysis,quotes,optionChain,scalpStrike,scalpType).catch(()=>{});},[notify,aiReady,analysisSymbol,selectedIndex,marketAnalysis,quoteStatus,marketQuotes,optionChain,scalpStrike,scalpType]);
  useEffect(()=>{const id=setInterval(()=>setTime(new Date()),60000);return()=>clearInterval(id)},[]);
  useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_ai_performance_records_v1');if(active&&saved){const parsed=JSON.parse(saved);if(Array.isArray(parsed))setPerformanceRecords(parsed);}}catch(e){}finally{if(active)setPerformanceLoaded(true);}})();return()=>{active=false}},[]);
- useEffect(()=>{if(!performanceLoaded)return;SecureStore.setItemAsync('vgrow_ai_performance_records_v1',JSON.stringify(performanceRecords)).catch(()=>{});},[performanceRecords,performanceLoaded]);
- useEffect(()=>{let active=true;let socket=null;let retryTimer=null;const connect=()=>{if(!active)return;setStreamStatus('connecting');try{socket=new WebSocket('wss://fyers-smart-ai-1.onrender.com/ws/market');socket.onmessage=(event)=>{if(!active)return;try{const message=JSON.parse(event.data);if(message?.type==='status'){setStreamStatus(message.status||'connecting');return;}if(message?.type!=='tick'||!message.data)return;const tick=message.data;const symbol=String(tick.symbol||'');const names={'NSE:NIFTY50-INDEX':'NIFTY 50','NSE:NIFTYBANK-INDEX':'BANK NIFTY','NSE:FINNIFTY-INDEX':'FINNIFTY','BSE:SENSEX-INDEX':'SENSEX'};const name=names[symbol];const price=Number(tick.ltp);if(!name||!Number.isFinite(price)||price<=0)return;const quote={name,symbol,last_price:price,...(tick.ch!==undefined?{change:tick.ch}:{}),...(tick.chp!==undefined?{change_percent:tick.chp}:{}),...(tick.open_price!==undefined?{open:tick.open_price}:{}),...(tick.high_price!==undefined?{high:tick.high_price}:{}),...(tick.low_price!==undefined?{low:tick.low_price}:{}),...(tick.prev_close_price!==undefined?{previous_close:tick.prev_close_price}:{}),...(tick.vol_traded_today!==undefined?{volume:tick.vol_traded_today}:{})};const receivedAt=Date.now();latestStreamTicks.current[name]={quote,receivedAt};if(receivedAt-lastCentralTickSentAt.current>=1000){lastCentralTickSentAt.current=receivedAt;setLatestCentralTick({name,symbol,price,last_price:price,change:quote.change??null,change_percent:quote.change_percent??null,received_at:receivedAt});}setMarketQuotes(previous=>({...previous,[name]:{...(previous[name]||{}),...quote}}));setStreamStatus('live');}catch(e){setStreamStatus('error');}};socket.onerror=()=>{if(active)setStreamStatus('error');};socket.onclose=()=>{if(active){setStreamStatus('disconnected');retryTimer=setTimeout(connect,5000);}};}catch(e){setStreamStatus('error');if(active)retryTimer=setTimeout(connect,5000);}};connect();return()=>{active=false;if(retryTimer)clearTimeout(retryTimer);if(socket){socket.onclose=null;socket.close();}};},[]); // VGROW_FYERS_WEBSOCKET_STREAM
+ useEffect(()=>{if(!performanceLoaded)return;SecureStore.setItemAsync('vgrow_ai_performance_records_v1',JSON.stringify(performanceRecords)).catch(()=>{});},[performanceRecords,performanceLouseEffect(()=>{
+  let active=true;
+  let socket=null;
+  let retryTimer=null;
+  let watchdogTimer=null;
+  let reconnecting=false;
+  let currentAppState=AppState.currentState||'active';
+  let lastTickAt=Date.now();
+  let receivedTick=false;
+  const isMarketSession=()=>{
+   const now=new Date(),day=now.getDay(),minutes=now.getHours()*60+now.getMinutes();
+   return day>=1&&day<=5&&minutes>=555&&minutes<=930;
+  };
+  const scheduleReconnect=(delay=3000)=>{
+   if(!active||currentAppState!=='active'||retryTimer)return;
+   retryTimer=setTimeout(()=>{retryTimer=null;connect();},delay);
+  };
+  const forceReconnect=()=>{
+   if(!active||currentAppState!=='active'||reconnecting)return;
+   reconnecting=true;
+   const previousSocket=socket;
+   socket=null;
+   if(previousSocket){
+    previousSocket.onopen=null;
+    previousSocket.onmessage=null;
+    previousSocket.onerror=null;
+    previousSocket.onclose=null;
+    try{previousSocket.close();}catch(e){}
+   }
+   setStreamStatus('connecting');
+   reconnecting=false;
+   scheduleReconnect(1200);
+  };
+  const connect=()=>{
+   if(!active||currentAppState!=='active')return;
+   if(socket&&(socket.readyState===WebSocket.OPEN||socket.readyState===WebSocket.CONNECTING))return;
+   if(retryTimer){clearTimeout(retryTimer);retryTimer=null;}
+   setStreamStatus('connecting');
+   receivedTick=false;
+   lastTickAt=Date.now();
+   try{
+    const candidate=new WebSocket('wss://fyers-smart-ai-1.onrender.com/ws/market');
+    socket=candidate;
+    candidate.onmessage=(event)=>{
+     if(!active||socket!==candidate)return;
+     try{
+      const message=JSON.parse(event.data);
+      if(message?.type==='status'){
+       const status=String(message.status||'connecting').toLowerCase();
+       if(status.includes('stream_error')||status==='error'||status==='unavailable'||status==='message_error'){
+        setStreamStatus('error');
+        forceReconnect();
+        return;
+       }
+       setStreamStatus(message.status||'connecting');
+       return;
+      }
+      if(message?.type!=='tick'||!message.data)return;
+      const tick=message.data;
+      const symbol=String(tick.symbol||'');
+      const names={'NSE:NIFTY50-INDEX':'NIFTY 50','NSE:NIFTYBANK-INDEX':'BANK NIFTY','NSE:FINNIFTY-INDEX':'FINNIFTY','BSE:SENSEX-INDEX':'SENSEX'};
+      const name=names[symbol];
+      const price=Number(tick.ltp);
+      if(!name||!Number.isFinite(price)||price<=0)return;
+      const quote={name,symbol,last_price:price,...(tick.ch!==undefined?{change:tick.ch}:{}),...(tick.chp!==undefined?{change_percent:tick.chp}:{}),...(tick.open_price!==undefined?{open:tick.open_price}:{}),...(tick.high_price!==undefined?{high:tick.high_price}:{}),...(tick.low_price!==undefined?{low:tick.low_price}:{}),...(tick.prev_close_price!==undefined?{previous_close:tick.prev_close_price}:{}),...(tick.vol_traded_today!==undefined?{volume:tick.vol_traded_today}:{})};
+      const receivedAt=Date.now();
+      receivedTick=true;
+      lastTickAt=receivedAt;
+      latestStreamTicks.current[name]={quote,receivedAt};
+      if(receivedAt-lastCentralTickSentAt.current>=1000){
+       lastCentralTickSentAt.current=receivedAt;
+       setLatestCentralTick({name,symbol,price,last_price:price,change:quote.change??null,change_percent:quote.change_percent??null,received_at:receivedAt});
+      }
+      setMarketQuotes(previous=>({...previous,[name]:{...(previous[name]||{}),...quote}}));
+      setStreamStatus('live');
+     }catch(e){setStreamStatus('error');}
+    };
+    candidate.onerror=()=>{
+     if(active&&socket===candidate){
+      setStreamStatus('error');
+      forceReconnect();
+     }
+    };
+    candidate.onclose=()=>{
+     if(active&&socket===candidate){
+      socket=null;
+      setStreamStatus('disconnected');
+      scheduleReconnect(3000);
+     }
+    };
+   }catch(e){
+    setStreamStatus('error');
+    scheduleReconnect(5000);
+   }
+  };
+  const appStateSubscription=AppState.addEventListener('change',(nextState)=>{
+   const previousState=currentAppState;
+   currentAppState=nextState;
+   if(nextState==='active'&&previousState!=='active'){
+    if(!socket||socket.readyState===WebSocket.CLOSED||socket.readyState===WebSocket.CLOSING)forceReconnect();
+   }
+  });
+  connect();
+  watchdogTimer=setInterval(()=>{
+   if(!active||currentAppState!=='active'||!isMarketSession()||!receivedTick)return;
+   if(Date.now()-lastTickAt>30000)forceReconnect();
+  },10000);
+  return()=>{
+   active=false;
+   if(retryTimer)clearTimeout(retryTimer);
+   if(watchdogTimer)clearInterval(watchdogTimer);
+   appStateSubscription.remove();
+   if(socket){
+    socket.onopen=null;
+    socket.onmessage=null;
+    socket.onerror=null;
+    socket.onclose=null;
+    try{socket.close();}catch(e){}
+   }
+  };
+ },[]); // VGROW_FYERS_WEBSOCKET_STREAMET_STREAM
  useEffect(()=>{const ticks=latestStreamTicks.current;const fresh=Object.entries(ticks).filter(([,item])=>Date.now()-item.receivedAt<20000);if(!fresh.length)return;setMarketQuotes(previous=>{let changed=false;const next={...previous};for(const [name,item] of fresh){if(Number(next[name]?.last_price)!==Number(item.quote.last_price)){next[name]={...(next[name]||{}),...item.quote};changed=true;}}return changed?next:previous;});},[marketQuotes]); // Preserve recent WebSocket ticks when REST polling refreshes quotes
  useEffect(()=>{let active=true;const loadQuotes=async()=>{try{const response=await fetch('https://fyers-smart-ai-1.onrender.com/market/quotes');const data=await response.json();if(!response.ok)throw new Error(data.detail||'Quote feed unavailable');const next={};(data.quotes||[]).forEach(q=>{next[q.name]=q});if(active){setMarketQuotes(next);setQuoteStatus(data.status==='live'?'live':'empty');}}catch(e){if(active){setMarketQuotes({});setQuoteStatus('error');}}};loadQuotes();const timer=setInterval(loadQuotes,15000);return()=>{active=false;clearInterval(timer)}},[]); // VGROW_FYERS_QUOTES_POLL
  useEffect(()=>{let active=true;const loadOptionChain=async()=>{try{setOptionChainStatus('loading');const url='https://fyers-smart-ai-1.onrender.com/market/option-chain?symbol='+encodeURIComponent(optionUnderlying)+'&strikecount=20';const response=await fetch(url);const data=await response.json();if(!response.ok)throw new Error(data.detail||'Option chain unavailable');if(active){setOptionChain(data);setOptionChainStatus(data.status==='live'?'live':data.status||'empty');}}catch(e){if(active){setOptionChain(null);setOptionChainStatus('error');}}};loadOptionChain();const timer=setInterval(loadOptionChain,30000);return()=>{active=false;clearInterval(timer)}},[optionUnderlying]); // VGROW_FYERS_OPTION_CHAIN_POLL
