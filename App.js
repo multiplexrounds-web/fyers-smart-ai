@@ -426,11 +426,11 @@ export default function App(){
  const visibleCandles=liveCandles.slice(-45).map((c,i,a)=>{if(i!==a.length-1||!chartHasLivePrice)return c;return {...c,high:Math.max(Number(c.high)||chartLivePrice,chartLivePrice),low:Math.min(Number(c.low)||chartLivePrice,chartLivePrice),close:chartLivePrice};});
  const chartSelectedIndex=selectedChartCandleIndex===null?Math.max(0,visibleCandles.length-1):Math.min(selectedChartCandleIndex,Math.max(0,visibleCandles.length-1));
  const chartSelectedCandle=visibleCandles[chartSelectedIndex]||null;
- const chartRawMin=visibleCandles.length?Math.min(...visibleCandles.map(c=>Number(c.low)||Infinity),chartHasLivePrice?chartLivePrice:Infinity):0;
- const chartRawMax=visibleCandles.length?Math.max(...visibleCandles.map(c=>Number(c.high)||0),chartHasLivePrice?chartLivePrice:0):0;
+ const chartRawMin=visibleCandles.length?Math.min(...visibleCandles.map(c=>Number(c.low)||Infinity),chartHasLivePrice?chartLivePrice:Infinity):chartHasLivePrice?chartLivePrice*0.999:0;
+ const chartRawMax=visibleCandles.length?Math.max(...visibleCandles.map(c=>Number(c.high)||0),chartHasLivePrice?chartLivePrice:0):chartHasLivePrice?chartLivePrice*1.001:1;
  const chartPadding=Math.max((chartRawMax-chartRawMin)*0.06,Math.abs(chartRawMax||chartRawMin||1)*0.00015);
  const candleMin=chartRawMin-chartPadding,candleMax=chartRawMax+chartPadding,candleRange=Math.max(candleMax-candleMin,0.000001);
- const chartLiveY=chartHasLivePrice?Math.max(0,Math.min(145,((candleMax-chartLivePrice)/candleRange)*145)):null;
+ const chartLiveY=chartHasLivePrice&&visibleCandles.length?Math.max(0,Math.min(145,((candleMax-chartLivePrice)/candleRange)*145)):null;
  const chartScaleValues=Array.from({length:5},(_,i)=>candleMax-(candleRange*i/4));
  const chartFmt=value=>value===null||value===undefined||!Number.isFinite(Number(value))?'--':Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  const chartTime=value=>{if(value===null||value===undefined)return '--';const numeric=Number(value);if(Number.isFinite(numeric)&&numeric>1000000000)return new Date(numeric<1000000000000?numeric*1000:numeric).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});return String(value);};
