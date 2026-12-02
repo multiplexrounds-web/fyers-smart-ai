@@ -1,7 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
 import * as Notifications from 'expo-notifications';
-import * as TaskManager from 'expo-task-manager';
-import * as BackgroundTask from 'expo-background-task';
 import {SafeAreaView,View,Text as RNText,ScrollView,TextInput,TouchableOpacity,StatusBar,StyleSheet,Switch,Image,Alert,Animated,PanResponder,Dimensions} from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
@@ -14,8 +12,6 @@ const NOTIFICATION_CHANNELS={trade:{id:'vgrow-ai-trade',name:'AI Smart Trade Dec
 async function ensureNotificationChannels(){for(const channel of Object.values(NOTIFICATION_CHANNELS)){await Notifications.setNotificationChannelAsync(channel.id,{name:channel.name,importance:Notifications.AndroidImportance.HIGH,sound:channel.sound,vibrationPattern:[0,150,80,150],enableVibrate:true});}}
 
 const MAIN_SWIPE_PAGES=['home','chart','ai','watchlist','settings'];
-const VGROW_MARKET_BACKGROUND_TASK='VGROW_MARKET_BACKGROUND_TASK';
-const INDEX_SYMBOLS={NIFTY:'NSE:NIFTY50-INDEX',BANKNIFTY:'NSE:NIFTYBANK-INDEX',FINNIFTY:'NSE:FINNIFTY-INDEX',SENSEX:'BSE:SENSEX-INDEX'};
 async function sendMarketAlert(type,title,body,dedupeKey){
  const enabled=(await SecureStore.getItemAsync('vgrow_notifications_enabled'))==='enabled';
  const preference=await SecureStore.getItemAsync('vgrow_notify_pref_'+type);
@@ -107,25 +103,6 @@ async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStr
   if(scalpReady)await notifyOnStateChange('scalping',scalp,'AI Smart Scalping',scalp+' • '+selectedStrike+' '+selectedType+' • Score '+(selectedType==='CE'?bull:bear)+'/100',false);
  }
 }
-TaskManager.defineTask(VGROW_MARKET_BACKGROUND_TASK,async()=>{
- try{
-  const index=(await SecureStore.getItemAsync('vgrow_selected_index'))||'NIFTY';
-  const symbol=INDEX_SYMBOLS[index]||INDEX_SYMBOLS.NIFTY;
-  const [quotesResponse,analysisResponse,chainResponse]=await Promise.all([
-   fetch('https://fyers-smart-ai-1.onrender.com/market/quotes'),
-   fetch('https://fyers-smart-ai-1.onrender.com/market/analysis?symbol='+encodeURIComponent(symbol)+'&resolution=5'),
-   fetch('https://fyers-smart-ai-1.onrender.com/market/option-chain?symbol='+encodeURIComponent(symbol)+'&strikecount=20')
-  ]);
-  const quotes=quotesResponse.ok?await quotesResponse.json():null;
-  const analysis=analysisResponse.ok?await analysisResponse.json():null;
-  const chain=chainResponse.ok?await chainResponse.json():null;  if(quotes)await SecureStore.setItemAsync('vgrow_background_quotes',JSON.stringify({saved_at:Date.now(),data:quotes}));
-  if(analysis)await SecureStore.setItemAsync('vgrow_background_analysis',JSON.stringify({saved_at:Date.now(),data:analysis}));
-  if(chain)await SecureStore.setItemAsync('vgrow_background_option_chain',JSON.stringify({saved_at:Date.now(),data:chain}));
-  const alertsEnabled=(await SecureStore.getItemAsync('vgrow_notifications_enabled'))==='enabled';
-  if(alertsEnabled&&analysis)await processMarketAlerts(index,analysis,quotes,chain,await SecureStore.getItemAsync('vgrow_scalp_strike'),await SecureStore.getItemAsync('vgrow_scalp_type'));
-  return quotes||analysis||chain?BackgroundTask.BackgroundTaskResult.NewData:BackgroundTask.BackgroundTaskResult.NoData;
- }catch(e){return BackgroundTask.BackgroundTaskResult.Failed;}
-});
 import Svg,{Path,Line,Circle,Text as SvgText} from 'react-native-svg';
 
 const THEMES=[
@@ -336,7 +313,6 @@ export default function App(){
  useEffect(()=>{let active=true;(async()=>{try{const strike=await SecureStore.getItemAsync('vgrow_scalp_strike');const type=await SecureStore.getItemAsync('vgrow_scalp_type');if(active&&strike!==null)setScalpStrike(Number(strike));if(active&&type&&['CE','PE'].includes(type))setScalpType(type);}catch(e){}})();return()=>{active=false}},[]);
  useEffect(()=>{if(!themeReady)return;SecureStore.setItemAsync('vgrow_theme_index',String(theme)).catch(()=>{});},[theme,themeReady]);
  useEffect(()=>{SecureStore.setItemAsync('vgrow_selected_index',selectedIndex).catch(()=>{});},[selectedIndex]);
- useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_notifications_enabled');if(active&&saved==='enabled')setNotify(true);for(const key of Object.keys(NOTIFICATION_CHANNELS)){const value=await SecureStore.getItemAsync('vgrow_notify_pref_'+key);if(active&&value!==null)setNotifyPrefs(previous=>({...previous,[key]:value==='enabled'}));}const savedSound=await SecureStore.getItemAsync('vgrow_notify_sound');if(active&&savedSound!==null)setNotifySound(savedSound==='enabled');const savedVibration=await SecureStore.getItemAsync('vgrow_notify_vibration');if(active&&savedVibration!==null)setNotifyVibration(savedVibration==='enabled');const registered=await TaskManager.isTaskRegisteredAsync(VGROW_MARKET_BACKGROUND_TASK);if(!registered)await BackgroundTask.registerTaskAsync(VGROW_MARKET_BACKGROUND_TASK,{minimumInterval:15});}catch(e){}})();return()=>{active=false}},[]);
  const updateNotifyPref=async(key,value)=>{setNotifyPrefs(previous=>({...previous,[key]:value}));await SecureStore.setItemAsync('vgrow_notify_pref_'+key,value?'enabled':'disabled');};
   const previewNotification=async(key,label)=>{try{const channel=NOTIFICATION_CHANNELS[key];if(!channel)throw new Error('Unknown notification category: '+key);let permission=await Notifications.getPermissionsAsync();if(!permission.granted)permission=await Notifications.requestPermissionsAsync();if(!permission.granted){Alert.alert('Notifications blocked','Android notification permission is not granted. Enable notifications for Vgrow and try again.');return;}await ensureNotificationChannels();await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+label,body:'हा '+label+' notification sound test आहे.',sound:channel.sound,data:{test:true,type:key}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});}catch(e){Alert.alert('Notification test failed',String(e?.message||e));}};
   const updateNotifySound=async(value)=>{setNotifySound(value);await SecureStore.setItemAsync('vgrow_notify_sound',value?'enabled':'disabled');};
