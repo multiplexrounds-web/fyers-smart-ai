@@ -1,9 +1,12 @@
 import asyncio
 import json
+import logging
 import threading
 from typing import Callable, Optional, Tuple
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+logger = logging.getLogger(__name__)
 
 SYMBOLS = [
     "NSE:NIFTY50-INDEX",
@@ -69,6 +72,7 @@ class FyersStreamHub:
                     self.publish_from_thread({"type": "status", "status": "disconnected"})
 
                 def on_error(message):
+                    logger.error("FYERS WebSocket error: %r", message)
                     self.publish_from_thread({"type": "status", "status": "stream_error"})
 
                 self.socket = data_ws.FyersDataSocket(
