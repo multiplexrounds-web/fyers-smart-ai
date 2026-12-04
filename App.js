@@ -451,8 +451,9 @@ export default function App(){
  useEffect(()=>{
   let active=true,socket=null,retryTimer=null;
   let appState=AppState.currentState||'active';
+  const shouldConnect=page==='options';
   const connect=()=>{
-   if(!active||appState!=='active'||socket)return;
+   if(!active||!shouldConnect||appState!=='active'||socket)return;
    try{
     setOptionStreamStatus('connecting');
     const candidate=new WebSocket('wss://vgrow-option-chain.onrender.com/ws/options');
@@ -495,9 +496,9 @@ export default function App(){
    if(next==='active'){if(socket&&socket.readyState===WebSocket.OPEN){socket.send(JSON.stringify({symbol:optionUnderlying}));}else connect();}
    else{if(retryTimer){clearTimeout(retryTimer);retryTimer=null;}const old=socket;socket=null;if(old){old.onclose=null;try{old.close();}catch(e){}}setOptionStreamStatus('paused');}
   });
-  connect();
+  if(shouldConnect)connect();else setOptionStreamStatus('paused');
   return()=>{active=false;subscription.remove();if(retryTimer)clearTimeout(retryTimer);const old=socket;socket=null;if(old){old.onclose=null;old.onmessage=null;old.onopen=null;try{old.close();}catch(e){}}};
- },[optionUnderlying]); // VGROW_INDEPENDENT_OPTION_STREAM
+ },[optionUnderlying,page]); // VGROW_INDEPENDENT_OPTION_STREAM
  useEffect(()=>{if(!optionLiveReady)return;const stamp=String(optionChain?.last_updated||optionChain?.timestamp||'');if(!stamp)return;setOptionSnapshotHistory(prev=>{if(prev.some(x=>x.stamp===stamp))return prev;const snap={stamp,callOi:optionCallOI,putOi:optionPutOI,rows:optionValidRows.map(x=>({strike:Number(x.strike_price),type:x.option_type,oi:Number(x.oi),oiChange:Number(x.oi_change),ltp:Number(x.ltp),volume:Number(x.volume)}))};return [snap,...prev].slice(0,30);});},[optionLiveReady,optionChain,optionCallOI,optionPutOI]);
  useEffect(()=>{if(!optionLiveReady)return;const setup=optionVerdict!=='PENDING'?optionVerdict:optionBreakout;if(!setup||setup==='PENDING'||setup==='NONE')return;const stamp=String(optionChain?.last_updated||optionChain?.timestamp||'');if(!stamp)return;const id=selectedIndex+':'+stamp+':'+setup;setOptionSignalHistory(prev=>prev.some(x=>x.id===id)?prev:[{id,setup,stamp,index:selectedIndex,pcr:optionPcr,spot:optionSpot,reason:'Verified option-chain PCR and FYERS AI market bias / breakout status',invalidation:setup==='BULLISH'&&putWall?putWall.strike_price:setup==='BEARISH'&&callWall?callWall.strike_price:null},...prev].slice(0,50));},[optionLiveReady,optionChain,optionVerdict,optionBreakout,selectedIndex,optionPcr,optionSpot,putWall,callWall]);
  useEffect(()=>{let active=true;const loadAnalysis=async()=>{try{setAnalysisStatus('loading');const url='https://fyers-smart-ai-1.onrender.com/market/analysis?symbol='+encodeURIComponent(analysisSymbol)+'&resolution='+encodeURIComponent(analysisResolution);const response=await fetch(url);const data=await response.json();if(!response.ok)throw new Error(data.detail||'Analysis feed unavailable');if(active){setMarketAnalysis(data);setAnalysisStatus(data.status==='live'?'live':data.status||'pending');}}catch(e){if(active){setMarketAnalysis(null);setAnalysisStatus('error');}}};loadAnalysis();const timer=setInterval(loadAnalysis,60000);return()=>{active=false;clearInterval(timer)}},[analysisSymbol,analysisResolution]); // VGROW_FYERS_CANDLE_ANALYSIS_POLL
