@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - feature/live-option-chain-independent-stream
+      - feature/standalone-option-chain-service
 
 jobs:
   build:
