@@ -10,6 +10,7 @@ from backend.data_validation import validate_candles
 from backend.indicators import calculate_indicators
 from backend.decision_engine import build_decision_context
 from backend.fyers_stream import create_stream_router
+from backend.option_chain_stream import create_option_stream_router
 from backend.smart_scalping_router import router as smart_scalping_router
 
 app = FastAPI(title="FYERS SMART AI - Read Only")
@@ -23,6 +24,8 @@ _token_created_at: Optional[float] = None
 
 # Additive WebSocket route; existing REST market-data routes remain unchanged.
 app.include_router(create_stream_router(lambda: (os.getenv("FYERS_APP_ID", "").strip(), _access_token)))
+# Separate option-contract stream; existing /ws/market route remains untouched.
+app.include_router(create_option_stream_router(lambda: (os.getenv("FYERS_APP_ID", "").strip(), _access_token)))
 
 # Independent read-only scalping decision endpoint; does not access market feeds.
 app.include_router(smart_scalping_router)
