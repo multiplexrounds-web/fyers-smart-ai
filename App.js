@@ -152,6 +152,8 @@ export default function App(){
  const [marketQuotes,setMarketQuotes]=useState({});
  const [optionChain,setOptionChain]=useState(null);
  const [optionChainStatus,setOptionChainStatus]=useState('connecting');
+ const [optionStreamStatus,setOptionStreamStatus]=useState('connecting');
+ const optionTickCache=useRef({});
  const [optionSignalHistory,setOptionSignalHistory]=useState([]);
  const [optionSnapshotHistory,setOptionSnapshotHistory]=useState([]);
  const [scalpStrike,setScalpStrike]=useState(null);
@@ -445,7 +447,57 @@ export default function App(){
  },[]); // VGROW_FYERS_WEBSOCKET_STREAM
  useEffect(()=>{const ticks=latestStreamTicks.current;const fresh=Object.entries(ticks).filter(([,item])=>Date.now()-item.receivedAt<20000);if(!fresh.length)return;setMarketQuotes(previous=>{let changed=false;const next={...previous};for(const [name,item] of fresh){if(Number(next[name]?.last_price)!==Number(item.quote.last_price)){next[name]={...(next[name]||{}),...item.quote};changed=true;}}return changed?next:previous;});},[marketQuotes]); // Preserve recent WebSocket ticks when REST polling refreshes quotes
  useEffect(()=>{let active=true;const loadQuotes=async()=>{try{const response=await fetch('https://fyers-smart-ai-1.onrender.com/market/quotes');const data=await response.json();if(!response.ok)throw new Error(data.detail||'Quote feed unavailable');const next={};(data.quotes||[]).forEach(q=>{next[q.name]=q});if(active){setMarketQuotes(next);setQuoteStatus(data.status==='live'?'live':'empty');}}catch(e){if(active){setMarketQuotes({});setQuoteStatus('error');}}};loadQuotes();const timer=setInterval(loadQuotes,15000);return()=>{active=false;clearInterval(timer)}},[]); // VGROW_FYERS_QUOTES_POLL
- useEffect(()=>{let active=true;const loadOptionChain=async()=>{try{setOptionChainStatus('loading');const url='https://fyers-smart-ai-1.onrender.com/market/option-chain?symbol='+encodeURIComponent(optionUnderlying)+'&strikecount=20';const response=await fetch(url);const data=await response.json();if(!response.ok)throw new Error(data.detail||'Option chain unavailable');if(active){setOptionChain(data);setOptionChainStatus(data.status==='live'?'live':data.status||'empty');}}catch(e){if(active){setOptionChain(null);setOptionChainStatus('error');}}};loadOptionChain();const timer=setInterval(loadOptionChain,30000);return()=>{active=false;clearInterval(timer)}},[optionUnderlying]); // VGROW_FYERS_OPTION_CHAIN_POLL
+ useEffect(()=>{let active=true;const loadOptionChain=async()=>{try{setOptionChainStatus('loading');const url='https://fyers-smart-ai-1.onrender.com/market/option-chain?symbol='+encodeURIComponent(optionUnderlying)+'&strikecount=20';const response=await fetch(url);const data=await response.json();if(!response.ok)throw new Error(data.detail||'Option chain unavailable');if(active){const cached=optionTickCache.current;const rows=(data.options_chain||[]).map(row=>{const tick=cached[row.symbol];return tick?{...row,...tick}:row;});setOptionChain({...data,options_chain:rows});setOptionChainStatus(data.status==='live'?'live':data.status||'empty');}}catch(e){if(active){setOptionChain(null);setOptionChainStatus('error');}}};loadOptionChain();const timer=setInterval(loadOptionChain,30000);return()=>{active=false;clearInterval(timer)}},[optionUnderlying]); // VGROW_FYERS_OPTION_CHAIN_POLL 
+ useEffect(()=>{
+  let active=true,socket=null,retryTimer=null;
+  let appState=AppState.currentState||'active';
+  const connect=()=>{
+   if(!active||appState!=='active'||socket)return;
+   try{
+    setOptionStreamStatus('connecting');
+    const candidate=new WebSocket('wss://fyers-smart-ai-1.onrender.com/ws/options');
+    socket=candidate;
+    candidate.onopen=()=>{if(active&&socket===candidate)candidate.send(JSON.stringify({symbol:optionUnderlying}));};
+    candidate.onmessage=(event)=>{
+     if(!active||socket!==candidate)return;
+     try{
+      const message=JSON.parse(event.data);
+      if(message?.type==='status'){setOptionStreamStatus(String(message.status||'connecting').toLowerCase());return;}
+      if(message?.type!=='tick'||!message.data)return;
+      const tick=message.data,symbol=String(tick.symbol||'');
+      if(!symbol)return;
+      const numeric=(...keys)=>{for(const key of keys){const value=tick[key];if(value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value)))return Number(value);}return undefined;};
+      const patch={};
+      const ltp=numeric('ltp','last_traded_price');if(ltp!==undefined)patch.ltp=ltp;
+      const oi=numeric('oi','open_interest');if(oi!==undefined)patch.oi=oi;
+      const oiChange=numeric('oich','oi_change','change_in_oi');if(oiChange!==undefined)patch.oi_change=oiChange;
+      const volume=numeric('vol_traded_today','volume');if(volume!==undefined)patch.volume=volume;
+      const iv=numeric('iv','implied_volatility');if(iv!==undefined)patch.iv=iv;
+      const bid=numeric('bid','bid_price');if(bid!==undefined)patch.bid=bid;
+      const ask=numeric('ask','ask_price');if(ask!==undefined)patch.ask=ask;
+      if(!Object.keys(patch).length)return;
+      optionTickCache.current[symbol]={...(optionTickCache.current[symbol]||{}),...patch};
+      setOptionChain(previous=>{
+       if(!previous||!Array.isArray(previous.options_chain))return previous;
+       let found=false;
+       const rows=previous.options_chain.map(row=>{if(row.symbol!==symbol)return row;found=true;return {...row,...patch};});
+       return found?{...previous,options_chain:rows}:previous;
+      });
+      setOptionStreamStatus('live');
+     }catch(e){setOptionStreamStatus('message_error');}
+    };
+    candidate.onerror=()=>{if(active&&socket===candidate)setOptionStreamStatus('stream_error');};
+    candidate.onclose=()=>{if(active&&socket===candidate){socket=null;setOptionStreamStatus('disconnected');if(appState==='active')retryTimer=setTimeout(connect,4000);}};
+   }catch(e){setOptionStreamStatus('unavailable');if(appState==='active')retryTimer=setTimeout(connect,5000);}
+  };
+  const subscription=AppState.addEventListener('change',next=>{
+   appState=next;
+   if(next==='active'){if(socket&&socket.readyState===WebSocket.OPEN){socket.send(JSON.stringify({symbol:optionUnderlying}));}else connect();}
+   else{if(retryTimer){clearTimeout(retryTimer);retryTimer=null;}const old=socket;socket=null;if(old){old.onclose=null;try{old.close();}catch(e){}}setOptionStreamStatus('paused');}
+  });
+  connect();
+  return()=>{active=false;subscription.remove();if(retryTimer)clearTimeout(retryTimer);const old=socket;socket=null;if(old){old.onclose=null;old.onmessage=null;old.onopen=null;try{old.close();}catch(e){}}};
+ },[optionUnderlying]); // VGROW_INDEPENDENT_OPTION_STREAM
  useEffect(()=>{if(!optionLiveReady)return;const stamp=String(optionChain?.last_updated||optionChain?.timestamp||'');if(!stamp)return;setOptionSnapshotHistory(prev=>{if(prev.some(x=>x.stamp===stamp))return prev;const snap={stamp,callOi:optionCallOI,putOi:optionPutOI,rows:optionValidRows.map(x=>({strike:Number(x.strike_price),type:x.option_type,oi:Number(x.oi),oiChange:Number(x.oi_change),ltp:Number(x.ltp),volume:Number(x.volume)}))};return [snap,...prev].slice(0,30);});},[optionLiveReady,optionChain,optionCallOI,optionPutOI]);
  useEffect(()=>{if(!optionLiveReady)return;const setup=optionVerdict!=='PENDING'?optionVerdict:optionBreakout;if(!setup||setup==='PENDING'||setup==='NONE')return;const stamp=String(optionChain?.last_updated||optionChain?.timestamp||'');if(!stamp)return;const id=selectedIndex+':'+stamp+':'+setup;setOptionSignalHistory(prev=>prev.some(x=>x.id===id)?prev:[{id,setup,stamp,index:selectedIndex,pcr:optionPcr,spot:optionSpot,reason:'Verified option-chain PCR and FYERS AI market bias / breakout status',invalidation:setup==='BULLISH'&&putWall?putWall.strike_price:setup==='BEARISH'&&callWall?callWall.strike_price:null},...prev].slice(0,50));},[optionLiveReady,optionChain,optionVerdict,optionBreakout,selectedIndex,optionPcr,optionSpot,putWall,callWall]);
  useEffect(()=>{let active=true;const loadAnalysis=async()=>{try{setAnalysisStatus('loading');const url='https://fyers-smart-ai-1.onrender.com/market/analysis?symbol='+encodeURIComponent(analysisSymbol)+'&resolution='+encodeURIComponent(analysisResolution);const response=await fetch(url);const data=await response.json();if(!response.ok)throw new Error(data.detail||'Analysis feed unavailable');if(active){setMarketAnalysis(data);setAnalysisStatus(data.status==='live'?'live':data.status||'pending');}}catch(e){if(active){setMarketAnalysis(null);setAnalysisStatus('error');}}};loadAnalysis();const timer=setInterval(loadAnalysis,60000);return()=>{active=false;clearInterval(timer)}},[analysisSymbol,analysisResolution]); // VGROW_FYERS_CANDLE_ANALYSIS_POLL
@@ -604,10 +656,10 @@ export default function App(){
    const ce=optionRows.find(x=>x.strike_price===strike&&x.option_type==='CE');
    const pe=optionRows.find(x=>x.strike_price===strike&&x.option_type==='PE');
    const selected=Number(scalpStrike)===strike;
-   const itmCall=Number(optionSpot)>strike, itmPut=Number(optionSpot)<strike;
+   const itmCall=Number(optionSpot)>strike, itmPut=Number(optionSpot)<strike, isAtm=strike===optionAtm;
    const main=(row)=>scalpChainTab==='LTP'?optionFmt(row?.ltp,2):scalpChainTab==='OI'?optionFmt(row?.oi):'Δ '+optionFmt(row?.delta,3)+'  Γ '+optionFmt(row?.gamma,4);
    const sub=(row)=>scalpChainTab==='LTP'?'OI '+optionFmt(row?.oi)+'  OI Δ '+optionFmt(row?.oi_change):scalpChainTab==='OI'?'OI Δ '+optionFmt(row?.oi_change)+'  VOL '+optionFmt(row?.volume):'IV '+optionFmt(row?.iv,2)+'  Θ '+optionFmt(row?.theta,3)+'  Vega '+optionFmt(row?.vega,3);
-   return <View key={strike} style={{flexDirection:'row',minHeight:66,borderBottomWidth:1,borderColor:'#77847730',backgroundColor:selected?accent+'18':'transparent'}}>
+   return <View key={strike} style={{flexDirection:'row',minHeight:66,borderBottomWidth:isAtm?2:1,borderTopWidth:isAtm?2:0,borderColor:isAtm?accent:'#77847730',backgroundColor:isAtm?accent+'24':selected?accent+'18':'transparent'}}>
     <TouchableOpacity onPress={()=>{setScalpType('CE');setScalpStrike(strike);}} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:9,backgroundColor:itmCall?'#8C785522':'transparent',borderRightWidth:1,borderColor:'#77847722'}}>
      <AppText style={{fontSize:15,fontWeight:'900',color:'#25B9A8'}}>{main(ce)}</AppText>
      <AppText style={{fontSize:10,color:muted,marginTop:3}}>{sub(ce)}</AppText>
@@ -754,7 +806,7 @@ export default function App(){
   <Row label="Put OI" value={optionFmt(optionSummary.put_oi)}/>
   <Row label="Call volume" value={optionFmt(optionSummary.total_call_volume)}/>
   <Row label="Put volume" value={optionFmt(optionSummary.total_put_volume)}/>
-  <AppText style={s.settingDesc}>OI, OI change, LTP and volume are read from FYERS. Refreshes every 30 seconds. IV displays only when supplied by FYERS.</AppText>
+  <AppText style={s.settingDesc}>LTP updates on verified FYERS option ticks when the separate stream is live. OI / OI change refresh from FYERS snapshots or ticks. Snapshot fallback refreshes every 30 seconds. IV displays only when supplied by FYERS.</AppText>
  </Card>
  <Card title="SMART MONEY & OI DETECTION" extra={<AppText style={optionLiveReady?s.green:s.accent}>{optionLiveReady?'● LIVE DATA':'● PENDING'}</AppText>}>
   <Row label="Call writing / unwinding" value={optionLiveReady?oiSignal(callWall):'PENDING'}/><Row label="Put writing / unwinding" value={optionLiveReady?oiSignal(putWall):'PENDING'}/><Row label="Fresh long positions" value={optionLiveReady?(optionCalls.some(x=>oiSignal(x)==='LONG BUILD-UP')||optionPuts.some(x=>oiSignal(x)==='LONG BUILD-UP')?'DETECTED':'NOT DETECTED'):'PENDING'}/><Row label="Fresh short positions" value={optionLiveReady?(optionCalls.some(x=>oiSignal(x)==='SHORT BUILD-UP')||optionPuts.some(x=>oiSignal(x)==='SHORT BUILD-UP')?'DETECTED':'NOT DETECTED'):'PENDING'}/><Row label="Unusual OI build-up" value={optionLiveReady?(optionValidRows.some(x=>Number(x.oi_change)>0&&Number(x.oi)>0)?'OI BUILD-UP PRESENT':'NOT DETECTED'):'PENDING'}/><Row label="Volume spike detection" value={optionLiveReady?(optionValidRows.some(x=>Number(x.volume)>0)?'VOLUME DATA AVAILABLE':'PENDING'):'PENDING'}/><Row label="Institutional activity clues" value="OI / volume clues only — institutions cannot be identified from this feed"/>
