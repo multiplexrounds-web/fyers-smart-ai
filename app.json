@@ -31,7 +31,8 @@
             "./assets/sounds/scalping.wav"
           ]
         }
-      ]
+      ],
+      "./plugins/withVgrowForegroundService"
     ]
   }
 }
