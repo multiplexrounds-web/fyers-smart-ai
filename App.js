@@ -455,7 +455,7 @@ export default function App(){
    if(!active||appState!=='active'||socket)return;
    try{
     setOptionStreamStatus('connecting');
-    const candidate=new WebSocket('wss://fyers-smart-ai-1.onrender.com/ws/options');
+    const candidate=new WebSocket('wss://vgrow-option-chain.onrender.com/ws/options');
     socket=candidate;
     candidate.onopen=()=>{if(active&&socket===candidate)candidate.send(JSON.stringify({symbol:optionUnderlying}));};
     candidate.onmessage=(event)=>{
