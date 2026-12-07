@@ -301,6 +301,7 @@ export default function App(){
  const sentimentLabel=quoteStatus!=='live'||!breadthQuotes.length?'WAITING':sentimentBull>=60?'BULLISH':sentimentBear>=60?'BEARISH':'NEUTRAL';
  const centralSentimentLabel=centralDecision?.tool_contexts?.market_sentiment?.label||sentimentLabel;
  const centralBreakoutStatus=centralDecision?.tool_contexts?.breakout_detection?.status||aiAnalysis.breakout_status;
+ const breakoutDisplayLabel=centralDecision?.status==="ready"&&centralDecision?.tool_contexts?.breakout_detection?.status?centralBreakoutStatus:breakoutIntelligence.label;
  const centralSupport=centralDecision?.tool_contexts?.support_resistance?.support??analysisIndicators.support;
  const centralResistance=centralDecision?.tool_contexts?.support_resistance?.resistance??analysisIndicators.resistance;
  const centralRiskScore=centralDecision?.tool_contexts?.risk_meter?.score??riskScore;
@@ -760,7 +761,7 @@ export default function App(){
   <AppText style={s.settingDesc}>{breakoutRadar.note}</AppText>
  </Card>
  <Card title="BREAKOUT SIGNAL DETAIL">
-  <Row label="Current signal" value={breakoutIntelligence.label}/>
+  <Row label="Current signal" value={breakoutDisplayLabel}/><Row label="Central Engine status" value={centralDecision?.status==="ready"?centralBreakoutStatus:"PENDING • local evidence only"}/>
   <Row label="Breakout score" value={breakoutIntelligence.score===null?'--':breakoutIntelligence.score+'/100'}/>
   <Row label="Reference resistance" value={showMetric(breakoutIntelligence.rangeHigh)}/>
   <Row label="Reference support" value={showMetric(breakoutIntelligence.rangeLow)}/>
