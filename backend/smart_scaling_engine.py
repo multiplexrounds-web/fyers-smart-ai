@@ -41,7 +41,7 @@ def _trend(candles):
 
 
 def _breakout(candles):
-    if len(candles) < 22:
+    if len(candles) < 21:
         return "PENDING", None
     last = candles[-1]
     prior = candles[-21:-1]
