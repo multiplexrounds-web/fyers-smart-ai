@@ -34,6 +34,47 @@ _oauth_state_created_at: Optional[float] = None
 _access_token: Optional[str] = None
 _token_created_at: Optional[float] = None
 
+# Render persistent disks should be mounted at /var/data. The path can be
+# overridden for other deployment environments. The token remains read-only.
+_TOKEN_FILE = os.getenv("OPTIONS_FYERS_TOKEN_FILE", "/var/data/fyers_option_token.json")
+
+
+def _save_access_token(token: str, created_at: float) -> None:
+    """Persist the independent Option Chain OAuth token across service restarts."""
+    directory = os.path.dirname(_TOKEN_FILE) or "."
+    os.makedirs(directory, exist_ok=True)
+    temporary_file = _TOKEN_FILE + ".tmp"
+    with open(temporary_file, "w", encoding="utf-8") as handle:
+        json.dump({"access_token": token, "created_at": created_at}, handle)
+    try:
+        os.chmod(temporary_file, 0o600)
+    except OSError:
+        logger.warning("Could not restrict Option Chain token-file permissions")
+    os.replace(temporary_file, _TOKEN_FILE)
+
+
+def _load_access_token() -> None:
+    """Restore a previously authorized token from the persistent service disk."""
+    global _access_token, _token_created_at
+    try:
+        with open(_TOKEN_FILE, "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        token = saved.get("access_token")
+        created_at = saved.get("created_at")
+        if isinstance(token, str) and token and isinstance(created_at, (int, float)):
+            _access_token = token
+            _token_created_at = float(created_at)
+            logger.info("Restored independent Option Chain token from persistent storage")
+    except FileNotFoundError:
+        logger.info("No saved Option Chain token found; authorize through /fyers/login")
+    except Exception:
+        logger.exception("Could not restore saved Option Chain token")
+
+
+@app.on_event("startup")
+def restore_option_chain_authorization():
+    _load_access_token()
+
 
 def _settings():
     app_id = os.getenv("OPTIONS_FYERS_APP_ID", "").strip()
@@ -128,6 +169,11 @@ def fyers_callback(
             raise RuntimeError("No access token returned")
         _access_token = token
         _token_created_at = time.time()
+        try:
+            _save_access_token(_access_token, _token_created_at)
+        except Exception:
+            # Keep this session authorized, but make persistence failure visible.
+            logger.exception("Could not persist independent Option Chain token; configure a Render persistent disk at /var/data")
     except Exception:
         logger.exception("Option Chain OAuth token exchange failed")
         _oauth_state = None
