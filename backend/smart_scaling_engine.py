@@ -24,6 +24,7 @@ def _trend(candles):
     rsi = _number(indicators.get("rsi14"))
     macd, signal = _number(indicators.get("macd")), _number(indicators.get("macd_signal"))
     vwap = _number(indicators.get("vwap"))
+    supertrend_direction = str(indicators.get("supertrend_direction") or "").upper()
     close = _number(candles[-1].get("close"))
     if ema20 is not None and ema50 is not None and ema20 != ema50:
         votes.append(1 if ema20 > ema50 else -1)
@@ -33,6 +34,8 @@ def _trend(candles):
         votes.append(1 if macd > signal else -1)
     if vwap is not None and close is not None and close != vwap:
         votes.append(1 if close > vwap else -1)
+    if supertrend_direction in {"BULLISH", "BEARISH"}:
+        votes.append(1 if supertrend_direction == "BULLISH" else -1)
     if len(votes) < 2:
         return "PENDING", indicators, votes
     if votes.count(1) == votes.count(-1):
