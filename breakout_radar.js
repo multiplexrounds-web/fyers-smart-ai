@@ -4,7 +4,7 @@
  */
 const n = value => value !== null && value !== undefined && Number.isFinite(Number(value)) ? Number(value) : null;
 
-export function buildBreakoutRadar({ indicators = {}, optionChain = null, optionChainStatus = "pending", breakout = null } = {}) {
+export function buildBreakoutRadar({ indicators = {}, optionChain = null, optionChainStatus = "pending", breakout = null, centralDecision = null } = {}) {
   const ema20=n(indicators.ema20), ema50=n(indicators.ema50), rsi=n(indicators.rsi14);
   const macd=n(indicators.macd), signal=n(indicators.macd_signal), vwap=n(indicators.vwap);
   const pcr=n(optionChain?.summary?.pcr), calls=n(optionChain?.summary?.call_oi), puts=n(optionChain?.summary?.put_oi);
@@ -15,13 +15,17 @@ export function buildBreakoutRadar({ indicators = {}, optionChain = null, option
   const vol=n(last?.volume);
   const volumeRatio=avg>0&&vol!==null?vol/avg:null;
   const price=n(last?.close);
-  const trend=(ema20!==null&&ema50!==null)?(ema20>ema50?100:ema20<ema50?0:50):(rsi!==null?Math.max(0,Math.min(100,(rsi-30)/40*100)):50);
+  const centralTrend=centralDecision?.tool_contexts?.trend_detection;
+  const centralTrendReady=centralDecision?.status==="ready"&&centralTrend?.status==="ready";
+  const trend=centralTrendReady?(centralTrend.signal==="BULLISH"?100:centralTrend.signal==="BEARISH"?0:50):(ema20!==null&&ema50!==null)?(ema20>ema50?100:ema20<ema50?0:50):(rsi!==null?Math.max(0,Math.min(100,(rsi-30)/40*100)):50);
   const momentum=macd!==null&&signal!==null?(macd>signal?100:macd<signal?0:50):(rsi!==null?Math.max(0,Math.min(100,(rsi-30)/40*100)):50);
   const vwapScore=price!==null&&vwap!==null?(price>vwap?100:price<vwap?0:50):50;
   const oiReady=optionChainStatus==="live"&&calls!==null&&puts!==null&&calls>0&&puts>0;
   const oiScore=oiReady&&pcr!==null?Math.max(0,Math.min(100,50+(pcr-1)*100)):null;
   const volumeScore=volumeRatio===null?null:Math.max(0,Math.min(100,volumeRatio/1.5*100));
-  const breakScore=breakout?.score===null||breakout?.score===undefined?null:Math.max(0,Math.min(100,Number(breakout.score)));
+  const centralBreakout=centralDecision?.tool_contexts?.breakout_detection;
+  const centralBreakoutReady=centralDecision?.status==="ready"&&centralBreakout?.status&&centralBreakout.status!=="PENDING";
+  const breakScore=centralBreakoutReady?(centralBreakout.status==="BREAKOUT"?100:centralBreakout.status==="BREAKDOWN"?0:50):(breakout?.score===null||breakout?.score===undefined?null:Math.max(0,Math.min(100,Number(breakout.score))));
   const axes=[
     {label:"Trend",value:Math.round(trend)},
     {label:"Momentum",value:Math.round(momentum)},
