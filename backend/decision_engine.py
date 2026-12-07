@@ -15,7 +15,7 @@ def _option_signal(row):
     if oi is None or oi == 0:
         return "PENDING"
     if change is None:
-        return "OI BUILD-UP" if oi > 0 else "OI REDUCTION"
+        return "AGGREGATE OI BUILD-UP" if oi > 0 else "AGGREGATE OI REDUCTION"
     if oi > 0 and change > 0:
         return "LONG BUILD-UP"
     if oi > 0 and change < 0:
@@ -86,6 +86,9 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         trend_votes.append(1 if macd > macd_signal else -1)
     if vwap is not None and last_close is not None and last_close != vwap:
         trend_votes.append(1 if last_close > vwap else -1)
+    supertrend_direction = str(indicators.get("supertrend_direction") or "").upper()
+    if supertrend_direction in {"BULLISH", "BEARISH"}:
+        trend_votes.append(1 if supertrend_direction == "BULLISH" else -1)
     bull_votes, bear_votes = trend_votes.count(1), trend_votes.count(-1)
     trend_signal = "BULLISH" if bull_votes > bear_votes else "BEARISH" if bear_votes > bull_votes else bias
     trend_confirmations = len(trend_votes)
@@ -94,7 +97,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     # Breakout is derived centrally from the existing candle snapshot; no market fetch occurs here.
     breakout_candles = tools.get("breakout_candles") or []
     breakout = "PENDING"
-    if len(breakout_candles) >= 3:
+    if len(breakout_candles) >= 21:
         previous = breakout_candles[-21:-1]
         close = _number(breakout_candles[-1].get("close"))
         highs = [_number(c.get("high")) for c in previous if isinstance(c, dict)]
@@ -187,6 +190,8 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
             "strike_price": strike,
             "option_type": option_type,
             "signal": signal,
+            "classification_status": "CONFIRMED" if _number(row.get("change", row.get("ltp_change", row.get("price_change")))) is not None else "AGGREGATE_ONLY",
+            "price_change": _number(row.get("change", row.get("ltp_change", row.get("price_change")))),
             "oi_change": _number(row.get("oi_change")),
             "ltp": _number(row.get("ltp")),
         })
