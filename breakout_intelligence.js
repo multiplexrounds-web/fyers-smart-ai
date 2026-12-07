@@ -7,8 +7,8 @@ const num = value => value !== null && value !== undefined && Number.isFinite(Nu
 
 export function analyzeBreakout({ candles = [], indicators = {}, optionChain = null, marketBias = null } = {}) {
   const valid = Array.isArray(candles) ? candles.filter(c => c && num(c.high) !== null && num(c.low) !== null && num(c.close) !== null) : [];
-  if (valid.length < 22) return { status: "PENDING", label: "WAITING FOR 22 VERIFIED CANDLES", score: null, direction: null, reasons: ["At least 22 verified candles are required to establish a reference range."], level: null, volumeRatio: null };
-  const last = valid[valid.length - 1], prev = valid[valid.length - 2], history = valid.slice(-22, -2);
+  if (valid.length < 21) return { status: "PENDING", label: "WAITING FOR 21 VERIFIED CANDLES", score: null, direction: null, reasons: ["At least 21 verified candles are required: 20 prior candles plus the current candle."], level: null, volumeRatio: null };
+  const last = valid[valid.length - 1], prev = valid[valid.length - 2], history = valid.slice(-21, -1);
   const rangeHigh = Math.max(...history.map(c => Number(c.high)));
   const rangeLow = Math.min(...history.map(c => Number(c.low)));
   const close = Number(last.close), high = Number(last.high), low = Number(last.low);
