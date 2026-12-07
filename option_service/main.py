@@ -160,6 +160,113 @@ def _fetch_contracts(app_id: str, token: str, underlying: str):
     return sorted(set(symbols))
 
 
+@app.get("/option-chain")
+def option_chain_snapshot(
+    symbol: str = Query(default="NSE:NIFTY50-INDEX"),
+    strikecount: int = Query(default=20, ge=1, le=20),
+):
+    """Read-only option-chain snapshot using this service's independent FYERS authorization."""
+    if symbol not in ALLOWED_UNDERLYINGS:
+        raise HTTPException(status_code=400, detail="Unsupported option-chain underlying.")
+    app_id = os.getenv("OPTIONS_FYERS_APP_ID", "").strip()
+    token = _access_token
+    if not app_id or not token:
+        raise HTTPException(status_code=503, detail="Option Chain service is not authorized. Authorize at /fyers/login.")
+    try:
+        client = fyersModel.FyersModel(client_id=app_id, token=token, log_path="")
+        response = client.optionchain(data={
+            "symbol": symbol,
+            "strikecount": strikecount,
+            "timestamp": "",
+        })
+        if not isinstance(response, dict) or response.get("s") != "ok":
+            raise RuntimeError("FYERS option-chain request failed")
+        payload = response.get("data") or {}
+        raw_chain = payload.get("optionsChain") or payload.get("options_chain") or []
+        chain = []
+        for item in raw_chain:
+            if not isinstance(item, dict):
+                continue
+            opt_type = str(item.get("option_type") or item.get("optionType") or "").upper()
+            if opt_type not in {"CE", "PE"}:
+                continue
+            try:
+                strike = float(item.get("strike_price", item.get("strikePrice")))
+            except (TypeError, ValueError):
+                continue
+
+            def number(*keys):
+                for key in keys:
+                    value = item.get(key)
+                    if value is not None:
+                        try:
+                            return float(value)
+                        except (TypeError, ValueError):
+                            pass
+                return None
+
+            chain.append({
+                "symbol": item.get("symbol"),
+                "option_type": opt_type,
+                "strike_price": strike,
+                "ltp": number("ltp", "last_price"),
+                "oi": number("oi", "open_interest"),
+                "oi_change": number("oich", "oi_change", "change_in_oi"),
+                "oi_change_percent": number("oipercent", "oi_change_percent"),
+                "volume": number("volume", "vol_traded_today"),
+                "iv": number("iv", "implied_volatility"),
+                "delta": number("delta", "delta_value"),
+                "gamma": number("gamma", "gamma_value"),
+                "theta": number("theta", "theta_value"),
+                "vega": number("vega", "vega_value"),
+                "bid": number("bid", "bid_price"),
+                "ask": number("ask", "ask_price"),
+            })
+        expiry_data = payload.get("expiryData") or []
+        underlying = payload.get("underlyingValue")
+        try:
+            underlying = float(underlying) if underlying is not None else None
+        except (TypeError, ValueError):
+            underlying = None
+        if not chain:
+            return {
+                "status": "empty", "mode": "READ ONLY", "symbol": symbol,
+                "underlying_value": underlying, "expiry_data": expiry_data,
+                "options_chain": [],
+                "message": "FYERS returned no option contracts for this underlying/expiry.",
+            }
+        calls = [row for row in chain if row["option_type"] == "CE"]
+        puts = [row for row in chain if row["option_type"] == "PE"]
+        call_oi = sum(row["oi"] or 0 for row in calls)
+        put_oi = sum(row["oi"] or 0 for row in puts)
+        strikes = sorted({row["strike_price"] for row in chain})
+
+        def pain_at(settlement):
+            return sum(max(0.0, settlement-row["strike_price"])*(row["oi"] or 0) for row in calls) + sum(max(0.0, row["strike_price"]-settlement)*(row["oi"] or 0) for row in puts)
+
+        max_pain = min(strikes, key=pain_at) if strikes else None
+        return {
+            "status": "live", "mode": "READ ONLY", "symbol": symbol,
+            "underlying_value": underlying, "expiry_data": expiry_data,
+            "options_chain": sorted(chain, key=lambda row: (row["strike_price"], row["option_type"])),
+            "summary": {
+                "call_oi": call_oi, "put_oi": put_oi,
+                "pcr": round(put_oi / call_oi, 3) if call_oi else None,
+                "max_pain": max_pain,
+                "total_call_volume": sum(row["volume"] or 0 for row in calls),
+                "total_put_volume": sum(row["volume"] or 0 for row in puts),
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Independent option-chain snapshot failed")
+        raise HTTPException(
+            status_code=502,
+            detail="FYERS option-chain request failed. Verify this service's authorization, API access and market session.",
+        )
+
+
 @app.websocket("/ws/options")
 async def options_stream(websocket: WebSocket):
     await websocket.accept()
