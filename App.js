@@ -205,18 +205,14 @@ export default function App(){
  const optionTheta=greekReady('theta')?greekValue('theta'):null;
  const optionVega=greekReady('vega')?greekValue('vega'):null;
  const straddle=Number(atmCall?.ltp)>0&&Number(atmPut?.ltp)>0?Number(atmCall.ltp)+Number(atmPut.ltp):null;
- const optionTrend=aiReady&&centralDecision?.tool_contexts?.trend_detection?.status==='ready'?centralDecision.tool_contexts.trend_detection.signal:null;
  const verdictBias=String(aiAnalysis?.market_bias||'').toUpperCase();
  const verdictBiasReady=['BULLISH','BEARISH','SIDEWAYS'].includes(verdictBias);
  const optionVerdictReady=optionLiveReady&&optionPcr!==null&&verdictBiasReady;
  const pcrVerdict=optionPcr===null?'PENDING':optionPcr>=1.1?'BULLISH':optionPcr<=0.9?'BEARISH':'SIDEWAYS';
  const optionVerdict=optionVerdictReady?(verdictBias==='SIDEWAYS'||pcrVerdict==='SIDEWAYS'||verdictBias!==pcrVerdict?'SIDEWAYS':verdictBias):'PENDING';
  const optionVerdictConfidence=optionVerdictReady?Math.round(Math.min(90,55+Math.min(20,Math.abs(optionPcr-1)*50)+(verdictBias===pcrVerdict?10:0))):null;
- const optionTrendStrength=aiReady&&Number.isFinite(Number(analysisIndicators.rsi14))?Math.round(Math.min(100,Math.abs(Number(analysisIndicators.rsi14)-50)*2)):null;
   const oiSignal=(row)=>{if(!row)return 'PENDING';const signals=centralDecision?.tool_contexts?.option_chain?.contract_signals||[];const match=signals.find(x=>Number(x.strike_price)===Number(row.strike_price)&&x.option_type===row.option_type);return match?.signal||'PENDING';};
  const optionBreakout=centralDecision?.tool_contexts?.breakout_detection?.status||'PENDING';
- const optionBullTrap=optionBreakout==='BREAKOUT'&&scalpCandles.length>=2&&Number(scalpLast?.close)<Number(scalpPrev?.high)?'POSSIBLE BULL TRAP':'NO CONFIRMED TRAP';
- const optionBearTrap=optionBreakout==='BREAKDOWN'&&scalpCandles.length>=2&&Number(scalpLast?.close)>Number(scalpPrev?.low)?'POSSIBLE BEAR TRAP':'NO CONFIRMED TRAP';
  const optionHistoryLatest=optionSignalHistory[0]||null;
  const scalpGreeks=['delta','gamma','theta','vega','iv'].every(k=>scalpContract?.[k]!==null&&scalpContract?.[k]!==undefined&&Number.isFinite(Number(scalpContract[k])));
 
@@ -248,6 +244,10 @@ export default function App(){
  useEffect(()=>{let active=true;if(!optionChain){setSmartScalpDecision(null);return()=>{active=false;};}fetch("https://fyers-smart-ai-1.onrender.com/smart-scalping/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({timeframes:smartScalpTimeframes||{},market_bias:aiAnalysis.market_bias,risk_score:riskScore,option_chain:{...optionChain,status:optionChainStatus},spot:optionSpot,option_chain_age_seconds:optionChainReceivedAt?Math.max(0,(Date.now()-optionChainReceivedAt)/1000):null,central_decision:centralDecision})}).then(response=>response.json()).then(data=>{if(active)setSmartScalpDecision(data);}).catch(()=>{if(active)setSmartScalpDecision({status:"pending",signal:"WAIT",reasons:["Scalping decision service unavailable."]});});return()=>{active=false;};},[smartScalpTimeframes,optionChain,optionSpot,optionChainReceivedAt,aiAnalysis.market_bias,riskScore,centralDecision]);
  const scalpLast=scalpCandles[scalpCandles.length-1]||null;
  const scalpPrev=scalpCandles[scalpCandles.length-2]||null;
+ const optionTrend=aiReady&&centralDecision?.tool_contexts?.trend_detection?.status==='ready'?centralDecision.tool_contexts.trend_detection.signal:null;
+ const optionTrendStrength=aiReady&&Number.isFinite(Number(analysisIndicators.rsi14))?Math.round(Math.min(100,Math.abs(Number(analysisIndicators.rsi14)-50)*2)):null;
+ const optionBullTrap=optionBreakout==='BREAKOUT'&&scalpCandles.length>=2&&Number(scalpLast?.close)<Number(scalpPrev?.high)?'POSSIBLE BULL TRAP':'NO CONFIRMED TRAP';
+ const optionBearTrap=optionBreakout==='BREAKDOWN'&&scalpCandles.length>=2&&Number(scalpLast?.close)>Number(scalpPrev?.low)?'POSSIBLE BEAR TRAP':'NO CONFIRMED TRAP';
  const scalpSpot=Number(scalpLast?.close);
  const scalpRelVolume=scalpCandles.length>=21&&Number(scalpLast?.volume)>0?(Number(scalpLast.volume)/(scalpCandles.slice(-21,-1).reduce((sum,c)=>sum+Number(c.volume||0),0)/20||1)):null;
  const scalpTrendUp=Number(analysisIndicators.ema20)>Number(analysisIndicators.ema50)&&Number(analysisIndicators.rsi14)>=52&&Number(analysisIndicators.macd)>Number(analysisIndicators.macd_signal)&&Number(analysisIndicators.vwap)>0&&scalpSpot>=Number(analysisIndicators.vwap);
