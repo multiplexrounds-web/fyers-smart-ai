@@ -199,6 +199,7 @@ def _wait(reasons, timeframe_results, extra=None):
 def build_smart_scalping_decision(payload):
     """Evaluate 1m entry triggers with a 3m trend/ATR filter; read-only only."""
     payload = payload if isinstance(payload, dict) else {}
+    reentry_state = payload.get("reentry_state")
     reasons = []
     timeframes = payload.get("timeframes") or {}
     one_minute = timeframes.get("1")
@@ -256,7 +257,6 @@ def build_smart_scalping_decision(payload):
         return _wait([f"Central risk-meter score is {round(central_risk, 1)}/100; entries are blocked at 65 or above."], timeframe_results)
 
     # Optional caller-supplied read-only exit state. No order/position management is performed here.
-    reentry_state = payload.get("reentry_state")
     if isinstance(reentry_state, dict) and reentry_state.get("target_hit") is True:
         candles_since_target = reentry_state.get("completed_1m_candles_since_target")
         try:
