@@ -256,3 +256,33 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         },
         "note": "PCR is derived from aggregate call/put OI and is not counted as a second independent OI confirmation. Directional trade signals require aligned technical evidence, valid PCR and acceptable risk. This is not a calibrated prediction or guarantee of profit.",
     }
+
+
+
+def build_scandle_decision(payload):
+    """Central Engine entry point for SCandle calculations over supplied snapshots only."""
+    from backend.scandle_engine import (
+        evaluate_entry_triggers, risk_levels, market_verdict, next_candle_probability,
+    )
+    payload = payload or {}
+    timeframes = payload.get("timeframes") or {}
+    entry_tf = str(payload.get("entry_timeframe") or "1")
+    entry = timeframes.get(entry_tf)
+    trend = timeframes.get("5")
+    triggers = evaluate_entry_triggers(entry, trend, payload.get("vwap"))
+    risk = risk_levels(payload.get("index_entry"), triggers.get("atr14_5m"))
+    verdict = market_verdict(payload.get("verdict_inputs") or {})
+    probability = next_candle_probability(
+        payload.get("probability_candle"),
+        payload.get("probability_history") or [],
+        payload.get("probability_indicators") or {},
+    )
+    return {
+        "status": "READ_ONLY",
+        "engine": "VGROW_CENTRAL_AI_ENGINE",
+        "entry": triggers,
+        "risk": risk,
+        "market_verdict": verdict,
+        "next_5m_probability": probability,
+        "order_execution": False,
+    }
