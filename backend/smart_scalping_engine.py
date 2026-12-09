@@ -1,6 +1,6 @@
-"""Independent, read-only multi-timeframe scalping decision engine.
+"""Read-only Pullback + Micro-Breakout Smart Scalping decision engine.
 
-This module consumes caller-supplied snapshots only. It never fetches market data,
+Consumes caller-supplied, validated snapshots only. It never fetches market data,
 connects to FYERS, opens a socket, or places orders.
 """
 from backend.data_validation import validate_candles
@@ -15,186 +15,255 @@ def _number(value):
         return None
 
 
-def _trend(candles):
-    indicators = calculate_indicators(candles)
-    if not indicators:
-        return "PENDING", indicators, []
-    votes = []
-    ema20, ema50 = _number(indicators.get("ema20")), _number(indicators.get("ema50"))
-    rsi = _number(indicators.get("rsi14"))
-    macd, signal = _number(indicators.get("macd")), _number(indicators.get("macd_signal"))
-    vwap = _number(indicators.get("vwap"))
-    close = _number(candles[-1].get("close"))
-    if ema20 is not None and ema50 is not None and ema20 != ema50:
-        votes.append(1 if ema20 > ema50 else -1)
-    if rsi is not None and (rsi >= 55 or rsi <= 45):
-        votes.append(1 if rsi >= 55 else -1)
-    if macd is not None and signal is not None and macd != signal:
-        votes.append(1 if macd > signal else -1)
-    if vwap is not None and close is not None and close != vwap:
-        votes.append(1 if close > vwap else -1)
-    if len(votes) < 2:
-        return "PENDING", indicators, votes
-    if votes.count(1) == votes.count(-1):
-        return "SIDEWAYS", indicators, votes
-    return ("BULLISH" if votes.count(1) > votes.count(-1) else "BEARISH"), indicators, votes
+def _ema_series(values, period):
+    if len(values) < period:
+        return []
+    alpha = 2.0 / (period + 1)
+    out = [None] * (period - 1)
+    current = sum(values[:period]) / period
+    out.append(current)
+    for value in values[period:]:
+        current = alpha * value + (1 - alpha) * current
+        out.append(current)
+    return out
 
 
-def _breakout(candles):
-    if len(candles) < 22:
-        return "PENDING", None
-    last = candles[-1]
-    prior = candles[-21:-1]
-    highs = [_number(x.get("high")) for x in prior]
-    lows = [_number(x.get("low")) for x in prior]
-    volumes = [_number(x.get("volume")) for x in prior]
-    close, volume = _number(last.get("close")), _number(last.get("volume"))
-    if close is None or volume is None or any(x is None for x in highs + lows + volumes):
-        return "PENDING", None
-    average_volume = sum(volumes) / len(volumes)
-    ratio = volume / average_volume if average_volume > 0 else None
-    if ratio is None:
-        return "PENDING", None
-    if close > max(highs):
-        return ("BREAKOUT" if ratio >= 1.2 else "UNCONFIRMED_UP"), ratio
-    if close < min(lows):
-        return ("BREAKDOWN" if ratio >= 1.2 else "UNCONFIRMED_DOWN"), ratio
-    return "NO_BREAKOUT", ratio
-
-
-def _fake_breakout(candles):
-    if len(candles) < 3:
-        return False
-    recent = candles[-3:]
-    prior = candles[-23:-3]
-    if len(prior) < 10:
-        return False
-    ceiling = max(_number(x.get("high")) or 0 for x in prior)
-    floor = min(_number(x.get("low")) or float("inf") for x in prior)
-    first, last = recent[0], recent[-1]
-    first_close = _number(first.get("close"))
-    last_close = _number(last.get("close"))
-    first_high = _number(first.get("high"))
-    first_low = _number(first.get("low"))
-    if None in (first_close, last_close, first_high, first_low):
-        return False
-    failed_up = first_high > ceiling and first_close <= ceiling and last_close < ceiling
-    failed_down = first_low < floor and first_close >= floor and last_close > floor
-    return failed_up or failed_down
+def _rsi_series(values, period=14):
+    if len(values) <= period:
+        return []
+    changes = [values[i] - values[i - 1] for i in range(1, len(values))]
+    gains = [max(x, 0.0) for x in changes]
+    losses = [max(-x, 0.0) for x in changes]
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+    result = [None] * period
+    def current_rsi(gain, loss):
+        if loss == 0:
+            return 100.0
+        return 100.0 - 100.0 / (1.0 + gain / loss)
+    result.append(current_rsi(avg_gain, avg_loss))
+    for index in range(period, len(gains)):
+        avg_gain = (avg_gain * (period - 1) + gains[index]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[index]) / period
+        result.append(current_rsi(avg_gain, avg_loss))
+    return result
 
 
 def _atr(candles, period=14):
-    rows = candles[-(period + 1):]
-    if len(rows) < 2:
+    if len(candles) < period + 1:
         return None
     ranges = []
-    for index, candle in enumerate(rows):
-        high, low = _number(candle.get("high")), _number(candle.get("low"))
-        previous = _number(rows[index - 1].get("close")) if index else _number(candle.get("close"))
-        if None in (high, low, previous):
+    rows = candles[-(period + 1):]
+    for index in range(1, len(rows)):
+        high = _number(rows[index].get("high"))
+        low = _number(rows[index].get("low"))
+        previous_close = _number(rows[index - 1].get("close"))
+        if None in (high, low, previous_close):
             return None
-        ranges.append(max(high - low, abs(high - previous), abs(low - previous)))
-    return sum(ranges[-period:]) / len(ranges[-period:])
+        ranges.append(max(high - low, abs(high - previous_close), abs(low - previous_close)))
+    return sum(ranges[-period:]) / period if len(ranges) >= period else None
+
+
+def _volume_ratio(candles, lookback=20):
+    if len(candles) < lookback + 1:
+        return None
+    current = _number(candles[-1].get("volume"))
+    previous = [_number(c.get("volume")) for c in candles[-lookback - 1:-1]]
+    if current is None or any(v is None for v in previous):
+        return None
+    average = sum(previous) / len(previous)
+    return current / average if average > 0 else None
+
+
+def _wick_ratio(candle, direction):
+    high = _number(candle.get("high"))
+    low = _number(candle.get("low"))
+    open_price = _number(candle.get("open"))
+    close = _number(candle.get("close"))
+    if None in (high, low, open_price, close) or high <= low:
+        return None
+    candle_range = high - low
+    wick = high - max(open_price, close) if direction == "BULLISH" else min(open_price, close) - low
+    return max(0.0, wick) / candle_range
+
+
+def _trend_3m(candles):
+    closes = [_number(c.get("close")) for c in candles]
+    if any(v is None for v in closes):
+        return "PENDING", {}
+    ema9 = _ema_series(closes, 9)
+    ema21 = _ema_series(closes, 21)
+    indicators = calculate_indicators(candles)
+    vwap = _number(indicators.get("vwap"))
+    close = closes[-1]
+    if not ema9 or not ema21 or vwap is None:
+        return "PENDING", {}
+    if ema9[-1] > ema21[-1] and close > vwap:
+        direction = "BULLISH"
+    elif ema9[-1] < ema21[-1] and close < vwap:
+        direction = "BEARISH"
+    else:
+        direction = "SIDEWAYS"
+    return direction, {
+        "ema9": round(ema9[-1], 2),
+        "ema21": round(ema21[-1], 2),
+        "vwap": round(vwap, 2),
+        "close": close,
+        "atr14": _atr(candles, 14),
+    }
+
+
+def _entry_triggers(candles, direction, vwap):
+    closes = [_number(c.get("close")) for c in candles]
+    highs = [_number(c.get("high")) for c in candles]
+    lows = [_number(c.get("low")) for c in candles]
+    opens = [_number(c.get("open")) for c in candles]
+    if any(v is None for v in closes + highs + lows + opens):
+        return [], {}
+    ema9 = _ema_series(closes, 9)
+    ema21 = _ema_series(closes, 21)
+    rsi_values = _rsi_series(closes, 14)
+    if not ema9 or not ema21 or len(rsi_values) < 2:
+        return [], {}
+    last, previous = candles[-1], candles[-2]
+    close, open_price = closes[-1], opens[-1]
+    previous_high, previous_low = highs[-2], lows[-2]
+    current_ema9, current_ema21 = ema9[-1], ema21[-1]
+    current_rsi, previous_rsi = rsi_values[-1], rsi_values[-2]
+    current_vwap = _number(vwap)
+    if current_vwap is None:
+        return [], {}
+
+    triggers = []
+    ema_touch = lows[-1] <= current_ema9 <= highs[-1]
+    if direction == "BULLISH":
+        if close > current_vwap and current_ema9 > current_ema21 and ema_touch and close > open_price and close > previous_high:
+            triggers.append("A_9_EMA_PULLBACK")
+        if (abs(close - current_vwap) <= max(2.0, close * 0.0015)
+                and lows[-1] <= current_vwap * 1.0015
+                and previous_rsi <= 52 < current_rsi and close > open_price):
+            triggers.append("B_VWAP_BOUNCE")
+    else:
+        if close < current_vwap and current_ema9 < current_ema21 and ema_touch and close < open_price and close < previous_low:
+            triggers.append("A_9_EMA_PULLBACK")
+        if (abs(close - current_vwap) <= max(2.0, close * 0.0015)
+                and highs[-1] >= current_vwap * 0.9985
+                and previous_rsi >= 48 > current_rsi and close < open_price):
+            triggers.append("B_VWAP_REJECTION")
+
+    # Micro range is formed by the previous 3 or 4 completed 1-minute candles.
+    for count in (3, 4):
+        if len(candles) < count + 1:
+            continue
+        range_high = max(highs[-count - 1:-1])
+        range_low = min(lows[-count - 1:-1])
+        width = range_high - range_low
+        ratio = _volume_ratio(candles, 20)
+        if width <= 12.0 and ratio is not None and ratio >= 1.2:
+            if direction == "BULLISH" and close > range_high:
+                triggers.append("C_MICRO_BREAKOUT")
+                break
+            if direction == "BEARISH" and close < range_low:
+                triggers.append("C_MICRO_BREAKDOWN")
+                break
+
+    ratio = _volume_ratio(candles, 20)
+    wick = _wick_ratio(last, direction)
+    details = {
+        "ema9": round(current_ema9, 2),
+        "ema21": round(current_ema21, 2),
+        "rsi14": round(current_rsi, 2),
+        "previous_rsi14": round(previous_rsi, 2),
+        "vwap": round(current_vwap, 2),
+        "volume_ratio": round(ratio, 2) if ratio is not None else None,
+        "rejection_wick_ratio": round(wick, 3) if wick is not None else None,
+    }
+    return list(dict.fromkeys(triggers)), details
+
+
+def _wait(reasons, timeframe_results, extra=None):
+    result = {
+        "status": "pending", "mode": "INTELLIGENT", "signal": "WAIT",
+        "direction": "PENDING", "strike_selection": "AI AUTOMATIC",
+        "selected_contract": None, "entry": None, "stop_loss": None,
+        "target_1": None, "target_2": None, "trade_quality_score": None,
+        "timeframes": timeframe_results, "entry_triggers": [],
+        "reasons": list(dict.fromkeys(reasons)) or ["No complete, aligned setup."],
+        "order_execution": False, "mode_read_only": True,
+    }
+    if isinstance(extra, dict):
+        result.update(extra)
+    return result
 
 
 def build_smart_scalping_decision(payload):
-    """Return CE/PE/WAIT using only explicitly supplied, validated snapshots."""
+    """Evaluate 1m entry triggers with a 3m trend/ATR filter; read-only only."""
     payload = payload if isinstance(payload, dict) else {}
     reasons = []
     timeframes = payload.get("timeframes") or {}
+    one_minute = timeframes.get("1")
+    three_minute = timeframes.get("3")
     timeframe_results = {}
-    timeframe_directions = []
 
-    for timeframe in ("1", "3", "5"):
-        candles = timeframes.get(timeframe)
+    for label, candles in (("1", one_minute), ("3", three_minute)):
         if not isinstance(candles, list) or len(candles) < 55:
-            reasons.append(f"{timeframe}m timeframe snapshot is missing or has fewer than 55 candles.")
+            reasons.append(f"{label}m snapshot is missing or has fewer than 55 candles.")
             continue
-        validation = validate_candles(candles, timeframe)
+        validation = validate_candles(candles, label)
         if not validation.get("is_valid") or validation.get("is_fresh") is False:
-            reasons.append(f"{timeframe}m candle data is invalid or stale: {validation.get('reason', 'validation failed')}")
-            continue
-        direction, indicators, votes = _trend(candles)
-        if direction not in {"BULLISH", "BEARISH"}:
-            reasons.append(f"{timeframe}m trend is unclear.")
-        else:
-            timeframe_directions.append(direction)
-        breakout, volume_ratio = _breakout(candles)
-        timeframe_results[timeframe] = {
-            "direction": direction,
-            "breakout": breakout,
-            "volume_ratio": round(volume_ratio, 2) if volume_ratio is not None else None,
-            "indicator_votes": len(votes),
-            "indicators": indicators,
-        }
-
-    if len(timeframe_results) != 3:
-        return _wait(reasons, timeframe_results)
-    if len(timeframe_directions) != 3 or len(set(timeframe_directions)) != 1:
-        reasons.append("1m, 3m and 5m trend directions are not fully aligned.")
-        return _wait(reasons, timeframe_results)
-
-    direction = timeframe_directions[0]
-    expected_signal = "BUY CE" if direction == "BULLISH" else "BUY PE"
-
-    # Require the already-computed Central Decision Engine result. This module
-    # consumes its context only; it never calls or duplicates the central engine.
-    central = payload.get("central_decision")
-    if not isinstance(central, dict) or central.get("status") != "ready":
-        reasons.append("Central Decision Engine context is missing or not ready.")
-        return _wait(reasons, timeframe_results)
-
-    central_contexts = central.get("tool_contexts") or {}
-    central_trend = central_contexts.get("trend_detection") or {}
-    central_breakout = central_contexts.get("breakout_detection") or {}
-    central_option = central_contexts.get("option_chain") or {}
-    central_risk = central_contexts.get("risk_meter") or {}
-
-    market_bias = payload.get("market_bias")
-    if market_bias not in {"BULLISH", "BEARISH"} or market_bias != direction:
-        reasons.append("FYERS AI market bias is missing, sideways or conflicts with multi-timeframe trend.")
-    if central.get("market_bias") != direction:
-        reasons.append("Central Decision Engine market bias conflicts with the scalping trend.")
-    if central_trend.get("status") != "ready" or central_trend.get("signal") != direction:
-        reasons.append("Central shared-indicator trend confirmation is missing or conflicts.")
-    if central_breakout.get("status") != ("BREAKOUT" if direction == "BULLISH" else "BREAKDOWN"):
-        reasons.append("Central breakout context does not confirm the multi-timeframe direction.")
-    if central_option.get("status") != "ready" or central_option.get("oi_confirmation") != "CONFIRMED" or central_option.get("oi_direction") != direction:
-        reasons.append("Central option-chain OI confirmation is missing or conflicts.")
-    central_trade_signal = central.get("smart_trade_signal", "WAIT")
-    if central_trade_signal not in {"WAIT", expected_signal}:
-        reasons.append("Central Smart Trade Decision conflicts with the scalping CE/PE direction.")
-
-    risk = _number(central_risk.get("score"))
-    supplied_risk = _number(payload.get("risk_score"))
-    if risk is None or risk >= 65 or risk < 0 or supplied_risk is None or supplied_risk >= 65:
-        reasons.append("Central market risk is missing or too high.")
-    chain = payload.get("option_chain") or {}
-    if chain.get("status") != "live":
-        reasons.append("Live option chain is unavailable.")
-    chain_age = _number(payload.get("option_chain_age_seconds"))
-    if chain_age is None or chain_age < 0 or chain_age > 60:
-        reasons.append("Option-chain receipt age is not verified or is older than 60 seconds.")
-    spot = _number(payload.get("spot"))
-    if spot is None or spot <= 0:
-        reasons.append("Verified underlying spot is missing.")
-    rows = chain.get("options_chain") or []
-    if not isinstance(rows, list) or not rows:
-        reasons.append("Option-chain contracts are missing.")
-
+            reasons.append(f"{label}m candle data is invalid or stale: {validation.get('reason', 'validation failed')}")
     if reasons:
         return _wait(reasons, timeframe_results)
 
-    final_candles = timeframes["5"]
-    breakout, volume_ratio = _breakout(final_candles)
-    if breakout not in {"BREAKOUT", "BREAKDOWN"}:
-        reasons.append("Breakout has no confirmed 1.2x volume expansion.")
-    if (direction == "BULLISH" and breakout != "BREAKOUT") or (direction == "BEARISH" and breakout != "BREAKDOWN"):
-        reasons.append("5m breakout direction does not confirm the aligned trend.")
-    if _fake_breakout(final_candles):
-        reasons.append("Possible fake breakout or failed reversal detected.")
+    direction, trend_details = _trend_3m(three_minute)
+    timeframe_results["3"] = {"direction": direction, **trend_details}
+    if direction not in {"BULLISH", "BEARISH"}:
+        return _wait(["3m EMA9/EMA21 and VWAP trend filter is not aligned."], timeframe_results)
+
+    atr = _number(trend_details.get("atr14"))
+    if atr is None or atr < 12.0:
+        return _wait([f"3m ATR(14) must be at least 12 index points; current value: {round(atr, 2) if atr is not None else 'unavailable'}."], timeframe_results)
+
+    one_minute_indicators = calculate_indicators(one_minute)
+    one_minute_vwap = _number(one_minute_indicators.get("vwap"))
+    triggers, trigger_details = _entry_triggers(one_minute, direction, one_minute_vwap)
+    timeframe_results["1"] = {
+        "direction": direction,
+        "indicators": one_minute_indicators,
+        **trigger_details,
+    }
+    if not triggers:
+        return _wait(["No 1m 9-EMA pullback, VWAP bounce/rejection or 3-4 candle micro-breakout trigger."], timeframe_results)
+
+    wick_ratio = _number(trigger_details.get("rejection_wick_ratio"))
+    if wick_ratio is None or wick_ratio >= 0.45:
+        return _wait(["Entry candle rejection wick must be below 45% of its range."], timeframe_results)
+
+    market_bias = str(payload.get("market_bias") or "").upper()
+    if market_bias in {"BULLISH", "BEARISH"} and market_bias != direction:
+        return _wait(["FYERS market bias conflicts with the 3m trend filter."], timeframe_results)
+
+    risk_score = _number(payload.get("risk_score"))
+    central = payload.get("central_decision") or {}
+    central_risk = _number(((central.get("tool_contexts") or {}).get("risk_meter") or {}).get("score"))
+    if risk_score is None or risk_score >= 65 or central_risk is not None and central_risk >= 65:
+        return _wait(["Market risk is unavailable or too high (65/100 or above)."], timeframe_results)
+
+    chain = payload.get("option_chain") or {}
+    if chain.get("status") != "live":
+        return _wait(["Live option chain is unavailable."], timeframe_results)
+    chain_age = _number(payload.get("option_chain_age_seconds"))
+    if chain_age is None or chain_age < 0 or chain_age > 60:
+        return _wait(["Option-chain receipt age is missing or older than 60 seconds."], timeframe_results)
+    spot = _number(payload.get("spot"))
+    if spot is None or spot <= 0:
+        return _wait(["Verified underlying spot is missing."], timeframe_results)
+    rows = chain.get("options_chain") or []
+    if not isinstance(rows, list) or not rows:
+        return _wait(["Option-chain contracts are missing."], timeframe_results)
 
     option_type = "CE" if direction == "BULLISH" else "PE"
+    opposing_type = "PE" if option_type == "CE" else "CE"
     candidates = []
     for row in rows:
         if not isinstance(row, dict) or row.get("option_type") != option_type:
@@ -202,96 +271,78 @@ def build_smart_scalping_decision(payload):
         values = {key: _number(row.get(key)) for key in ("strike_price", "ltp", "oi", "oi_change", "volume", "iv", "delta", "gamma", "theta", "vega")}
         if any(value is None for value in values.values()):
             continue
-        if values["strike_price"] <= 0 or values["ltp"] <= 0 or values["oi"] <= 0 or values["volume"] <= 0:
-            continue
-        if values["oi_change"] <= 0:
+        if values["strike_price"] <= 0 or values["ltp"] <= 0 or values["oi"] <= 0 or values["volume"] <= 0 or values["oi_change"] <= 0:
             continue
         if option_type == "CE" and not 0.35 <= values["delta"] <= 0.75:
             continue
         if option_type == "PE" and not -0.75 <= values["delta"] <= -0.35:
             continue
-        values["row"] = row
         values["distance"] = abs(values["strike_price"] - spot)
         candidates.append(values)
     if not candidates:
-        reasons.append(f"No {option_type} contract has complete Greeks, positive liquidity and confirming OI.")
-        return _wait(reasons, timeframe_results)
+        return _wait([f"No liquid {option_type} contract with complete Greeks and positive OI buildup."], timeframe_results)
 
     preferred_oi = sum(max(0, _number(row.get("oi_change")) or 0) for row in rows
                        if isinstance(row, dict) and row.get("option_type") == option_type)
-    opposing_type = "PE" if option_type == "CE" else "CE"
     opposing_oi = sum(max(0, _number(row.get("oi_change")) or 0) for row in rows
                       if isinstance(row, dict) and row.get("option_type") == opposing_type)
-    if opposing_oi >= preferred_oi:
-        reasons.append("CE/PE open-interest buildup is conflicting or does not confirm the selected direction.")
-        return _wait(reasons, timeframe_results)
+    if preferred_oi <= opposing_oi:
+        return _wait(["Option-chain CE/PE OI buildup does not confirm the selected direction."], timeframe_results)
 
-    recent_ranges = []
-    for candle in final_candles[-21:]:
-        high, low = _number(candle.get("high")), _number(candle.get("low"))
-        if high is None or low is None:
-            recent_ranges = []
-            break
-        recent_ranges.append(high - low)
-    if len(recent_ranges) < 21:
-        reasons.append("Insufficient verified candle ranges for volatility-spike validation.")
-        return _wait(reasons, timeframe_results)
-    baseline = sum(recent_ranges[:-1]) / len(recent_ranges[:-1])
-    if baseline <= 0 or recent_ranges[-1] > baseline * 2.5:
-        reasons.append("Sudden volatility spike detected; entry timing is unsafe.")
-        return _wait(reasons, timeframe_results)
-
-    candidates.sort(key=lambda x: (x["distance"], -x["volume"], -x["oi_change"]))
+    candidates.sort(key=lambda item: (item["distance"], -item["volume"], -item["oi_change"]))
     selected = candidates[0]
     premium = selected["ltp"]
-    stop = round(premium * 0.80, 2)
-    target1 = round(premium * 1.20, 2)
-    target2 = round(premium * 1.40, 2)
-    risk_amount = premium - stop
-    reward = target1 - premium
-    if risk_amount <= 0 or reward / risk_amount < 1:
-        reasons.append("Option premium risk/reward is inadequate.")
-        return _wait(reasons, timeframe_results)
 
-    score = 60 + (10 if volume_ratio >= 1.5 else 5) + 5 * sum(
-        1 for result in timeframe_results.values() if result["indicator_votes"] >= 3
-    )
-    score = min(95, score)
-    if score < 75:
-        reasons.append("Trade quality score is below the 75/100 minimum.")
-        return _wait(reasons, timeframe_results)
+    # User-defined premium-point risk and split targets.
+    stop_loss = round(premium - 9.0, 2)
+    target_1 = round(premium + 20.0, 2)
+    target_2 = round(premium + 30.0, 2)
+    if stop_loss <= 0:
+        return _wait(["Selected option premium is too low for the fixed 9-point stop."], timeframe_results)
+
+    # Confluence score: aligned 3m trend, one valid 1m trigger, VWAP/EMA alignment,
+    # volume confirmation, and rejection-wick quality. Trigger C requires 1.2x volume.
+    score = 30  # 3m EMA9/EMA21 + VWAP trend filter
+    score += 30  # one of the three requested 1m entry triggers
+    score += 15 if ((direction == "BULLISH" and _number(trigger_details.get("vwap")) < _number(trigger_details.get("ema9")))
+                    or (direction == "BEARISH" and _number(trigger_details.get("vwap")) > _number(trigger_details.get("ema9")))) else 0
+    volume_ratio = _number(trigger_details.get("volume_ratio"))
+    score += 15 if volume_ratio is not None and volume_ratio >= 1.2 else 0
+    score += 10 if wick_ratio < 0.30 else 5
+    score = min(100, score)
+    if score < 70:
+        return _wait([f"AI confluence score {score}% is below the required 70%."], timeframe_results)
 
     return {
-        "status": "ready", "mode": "INTELLIGENT", "signal": "BUY " + option_type,
-        "direction": direction, "strike_selection": "AI AUTOMATIC",
+        "status": "ready", "mode": "INTELLIGENT",
+        "signal": "BUY " + option_type, "direction": direction,
+        "strike_selection": "AI AUTOMATIC",
         "selected_contract": {
             "strike_price": selected["strike_price"], "option_type": option_type,
             "ltp": premium, "delta": selected["delta"], "oi": selected["oi"],
             "oi_change": selected["oi_change"], "volume": selected["volume"],
         },
-        "entry": premium, "stop_loss": stop, "target_1": target1, "target_2": target2,
-        "trade_quality_score": score, "timeframes": timeframe_results,
-        "breakout": breakout, "volume_ratio": round(volume_ratio, 2),
-        "central_engine_confirmation": {
-            "market_bias": central.get("market_bias"),
-            "trend": central_trend.get("signal"),
-            "breakout": central_breakout.get("status"),
-            "option_oi": central_option.get("oi_confirmation"),
-            "smart_trade_signal": central_trade_signal,
-            "risk_score": risk,
+        "entry": premium, "stop_loss": stop_loss,
+        "stop_loss_points": 9.0, "target_1": target_1, "target_2": target_2,
+        "target_1_points": 20.0, "target_2_points": 30.0,
+        "target_1_quantity_percent": 70, "target_2_quantity_percent": 30,
+        "breakeven_trigger_points": 12.0, "target_1_runner_stop_points": 15.0,
+        "trailing_rules": {
+            "after_premium_gain_12": "MOVE_STOP_TO_ENTRY",
+            "after_target_1_hit": "BOOK_70_PERCENT_AND_LOCK_RUNNER_STOP_AT_ENTRY_PLUS_15",
         },
-        "reasons": ["1m, 3m and 5m trends aligned.", "Central Decision Engine trend, breakout, OI and Smart Trade Decision agree.", "Volume-confirmed 5m breakout with complete option Greeks and liquidity."],
-        "order_execution": False, "mode_read_only": True,
-    }
-
-
-def _wait(reasons, timeframe_results):
-    unique = list(dict.fromkeys(reasons)) or ["No complete, aligned setup."]
-    return {
-        "status": "pending", "mode": "INTELLIGENT", "signal": "WAIT",
-        "direction": "PENDING", "strike_selection": "AI AUTOMATIC",
-        "selected_contract": None, "entry": None, "stop_loss": None,
-        "target_1": None, "target_2": None, "trade_quality_score": None,
-        "timeframes": timeframe_results, "reasons": unique,
+        "trade_quality_score": score, "confluence_threshold": 70,
+        "timeframes": timeframe_results, "entry_triggers": triggers,
+        "breakout": "MICRO_BREAKOUT" if any(t.startswith("C_") for t in triggers) else "PULLBACK_OR_VWAP_REJECTION",
+        "volume_ratio": round(volume_ratio, 2) if volume_ratio is not None else None,
+        "atr_3m": round(atr, 2),
+        "reentry_cooldown_candles": 2,
+        "reentry_cooldown_note": "A fresh signal is eligible after two completed 1m candles; exit/target state must be supplied by the caller to enforce post-target re-entry.",
+        "reasons": [
+            "3m EMA9/EMA21 and VWAP trend filter aligned.",
+            "At least one requested 1m pullback/VWAP/micro-breakout trigger confirmed.",
+            "3m ATR(14) is at least 12 index points and entry wick is below 45%.",
+            "Option contract, OI, liquidity and Greeks passed validation.",
+        ],
         "order_execution": False, "mode_read_only": True,
     }
