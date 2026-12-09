@@ -168,6 +168,39 @@ def market_verdict(inputs):
             "score_label": f"{score}/{available}", "verdict": verdict, "components": details}
 
 
+def _adx(candles, period=14):
+    if len(candles) < period * 2 + 1:
+        return None
+    plus_dm, minus_dm, tr = [], [], []
+    for i in range(1, len(candles)):
+        high, low = _n(candles[i].get("high")), _n(candles[i].get("low"))
+        ph, pl, pc = (_n(candles[i-1].get(k)) for k in ("high", "low", "close"))
+        if None in (high, low, ph, pl, pc):
+            return None
+        up, down = high-ph, pl-low
+        plus_dm.append(up if up > down and up > 0 else 0.0)
+        minus_dm.append(down if down > up and down > 0 else 0.0)
+        tr.append(max(high-low, abs(high-pc), abs(low-pc)))
+    smooth_tr = sum(tr[:period])
+    smooth_plus, smooth_minus = sum(plus_dm[:period]), sum(minus_dm[:period])
+    dx = []
+    for i in range(period, len(tr)):
+        if i > period:
+            smooth_tr = smooth_tr - smooth_tr/period + tr[i]
+            smooth_plus = smooth_plus - smooth_plus/period + plus_dm[i]
+            smooth_minus = smooth_minus - smooth_minus/period + minus_dm[i]
+        if smooth_tr <= 0:
+            continue
+        pdi, mdi = 100*smooth_plus/smooth_tr, 100*smooth_minus/smooth_tr
+        dx.append(100*abs(pdi-mdi)/(pdi+mdi) if pdi+mdi else 0.0)
+    if len(dx) < period:
+        return None
+    adx = sum(dx[:period])/period
+    for value in dx[period:]:
+        adx = (adx*(period-1)+value)/period
+    return adx
+
+
 def next_candle_probability(candle, previous_candles, indicators):
     """Calculate the specified green score; undefined buckets are reported, not guessed."""
     if not isinstance(candle, dict) or not isinstance(previous_candles, list):
@@ -207,8 +240,15 @@ def next_candle_probability(candle, previous_candles, indicators):
         volume_points = 0
     else:
         volume_points = None
+    closes = [_n(x.get("close")) for x in previous_candles if isinstance(x, dict)] + [c]
+    closes = [x for x in closes if x is not None]
     rsi, adx = _n(indicators.get("rsi14")), _n(indicators.get("adx14"))
-    rsi_rising = indicators.get("rsi_rising") is True
+    if rsi is None:
+        rsi = _rsi(closes, 14)
+    if adx is None and len(previous_candles) >= 29:
+        adx = _adx(previous_candles + [candle], 14)
+    rsi_previous = _rsi(closes[:-1], 14) if len(closes) > 15 else None
+    rsi_rising = indicators.get("rsi_rising") is True or (rsi is not None and rsi_previous is not None and rsi > rsi_previous)
     if rsi is None or adx is None:
         rsi_points = None
     elif 55 <= rsi <= 72 and rsi_rising and adx > 20:
