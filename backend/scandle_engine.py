@@ -251,6 +251,19 @@ def next_candle_probability(candle, previous_candles, indicators):
     lower = (min(o,c)-l)/span*100
     green = c > o
     candle_points = 35 if green and body >= 65 and upper < 15 else 28 if lower >= 45 else 8 if green and upper >= 40 else 0
+    # Derive missing technical inputs from the same supplied 5m candle snapshot.
+    history = [x for x in previous_candles if isinstance(x, dict)]
+    all_candles = history + [candle]
+    derived = _indicators(all_candles)
+    indicators = dict(indicators)
+    for key in ("vwap", "ema9", "ema21", "rsi14", "rvol"):
+        if indicators.get(key) is None and derived.get(key) is not None:
+            indicators[key] = derived[key]
+    if indicators.get("adx14") is None:
+        indicators["adx14"] = _adx(all_candles, 14)
+    if indicators.get("ema9_pullback_bounce") is None and indicators.get("ema9") is not None:
+        e9 = indicators["ema9"]
+        indicators["ema9_pullback_bounce"] = l <= e9 <= h and c > e9 and c > o
     close, vwap, ema9, ema21 = c, *(_n(indicators.get(k)) for k in ("vwap", "ema9", "ema21"))
     if None in (vwap, ema9, ema21):
         trend_points = None
@@ -264,7 +277,9 @@ def next_candle_probability(candle, previous_candles, indicators):
         trend_points = 0
     else:
         trend_points = None
-    rvol = _rvol(previous_candles + [candle], 20)
+    rvol = _n(indicators.get("rvol"))
+    if rvol is None:
+        rvol = _rvol(all_candles, 20)
     if rvol is None:
         volume_points = None
     elif green and rvol >= 1.3:
@@ -277,15 +292,17 @@ def next_candle_probability(candle, previous_candles, indicators):
         volume_points = 0
     else:
         volume_points = None
-    closes = [_n(x.get("close")) for x in previous_candles if isinstance(x, dict)] + [c]
+    closes = [_n(x.get("close")) for x in history] + [c]
     closes = [x for x in closes if x is not None]
     rsi, adx = _n(indicators.get("rsi14")), _n(indicators.get("adx14"))
     if rsi is None:
         rsi = _rsi(closes, 14)
-    if adx is None and len(previous_candles) >= 29:
-        adx = _adx(previous_candles + [candle], 14)
-    ema9 = _n(indicators.get("ema9")) or _ema(closes, 9)
-    ema21 = _n(indicators.get("ema21")) or _ema(closes, 21)
+    if adx is None and len(all_candles) >= 29:
+        adx = _adx(all_candles, 14)
+    ema9 = _n(indicators.get("ema9"))
+    if ema9 is None: ema9 = _ema(closes, 9)
+    ema21 = _n(indicators.get("ema21"))
+    if ema21 is None: ema21 = _ema(closes, 21)
     if indicators.get("ema9") is None:
         indicators = dict(indicators, ema9=ema9, ema21=ema21)
     rsi_previous = _rsi(closes[:-1], 14) if len(closes) > 15 else None
@@ -306,9 +323,11 @@ def next_candle_probability(candle, previous_candles, indicators):
     if any(v is None for v in components.values()):
         return {"status": "PARTIAL_DATA", "components": components, "body_percent": round(body, 2),
                 "upper_wick_percent": round(upper, 2), "lower_wick_percent": round(lower, 2),
-                "rvol": round(rvol, 2) if rvol is not None else None}
+                "rvol": round(rvol, 2) if rvol is not None else None,
+                "source_candle_time": candle.get("time")}
     green_score = sum(components.values())
     return {"status": "READY", "green_probability": green_score, "red_probability": 100-green_score,
             "components": components, "body_percent": round(body, 2),
             "upper_wick_percent": round(upper, 2), "lower_wick_percent": round(lower, 2),
-            "rvol": round(rvol, 2) if rvol is not None else None}
+            "rvol": round(rvol, 2) if rvol is not None else None,
+            "source_candle_time": candle.get("time")}
