@@ -1,5 +1,7 @@
 """Pure read-only SCandle Engine calculations. No market I/O, sockets or order execution."""
 from math import isfinite
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 
 def _n(value):
@@ -58,6 +60,21 @@ def _rvol(candles, period=20):
     return current / average if average > 0 else None
 
 
+def _session_vwap(candles):
+    if not candles:
+        return None
+    try:
+        last_date = datetime.fromtimestamp(int(candles[-1]["time"]), ZoneInfo("Asia/Kolkata")).date()
+        session = [row for row in candles if datetime.fromtimestamp(int(row["time"]), ZoneInfo("Asia/Kolkata")).date() == last_date]
+        volume = sum(_n(row.get("volume")) or 0 for row in session)
+        if volume <= 0:
+            return None
+        pv = sum((((_n(row.get("high") or 0) + _n(row.get("low") or 0) + _n(row.get("close") or 0)) / 3) * (_n(row.get("volume")) or 0)) for row in session)
+        return pv / volume
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def _indicators(candles):
     closes = [_n(c.get("close")) for c in candles]
     if any(v is None for v in closes):
@@ -65,7 +82,7 @@ def _indicators(candles):
     return {
         "ema9": _ema(closes, 9), "ema21": _ema(closes, 21),
         "rsi14": _rsi(closes, 14), "atr14": _atr(candles, 14),
-        "vwap": _n(candles[-1].get("vwap")),
+        "vwap": _n(candles[-1].get("vwap")) or _session_vwap(candles),
         "rvol": _rvol(candles, 20),
     }
 
@@ -82,11 +99,12 @@ def evaluate_entry_triggers(entry_candles, trend_candles, vwap=None):
     close, op, high, low = (_n(last.get(k)) for k in ("close", "open", "high", "low"))
     ph, pl = _n(prev.get("high")), _n(prev.get("low"))
     vwap = _n(vwap if vwap is not None else entry.get("vwap"))
-    if None in (close, op, high, low, ph, pl, vwap) or None in (trend["ema9"], trend["ema21"]):
+    trend_vwap = trend.get("vwap")
+    if None in (close, op, high, low, ph, pl, vwap, trend_vwap) or None in (trend["ema9"], trend["ema21"]):
         return {"status": "DATA_UNAVAILABLE", "triggers": []}
     trend_close = _n(trend_candles[-1].get("close"))
-    bull = close > vwap and trend_close is not None and trend_close > vwap and trend["ema9"] > trend["ema21"]
-    bear = close < vwap and trend_close is not None and trend_close < vwap and trend["ema9"] < trend["ema21"]
+    bull = close > vwap and trend_close is not None and trend_close > trend_vwap and trend["ema9"] > trend["ema21"]
+    bear = close < vwap and trend_close is not None and trend_close < trend_vwap and trend["ema9"] < trend["ema21"]
     ema9, ema21 = entry["ema9"], entry["ema21"]
     if ema9 is None or ema21 is None:
         return {"status": "DATA_UNAVAILABLE", "triggers": []}
@@ -146,6 +164,15 @@ def market_verdict(inputs):
     """Return a score over available weighted components; missing breadth stays unscored."""
     score, available, details = 0, 0, {}
     price = inputs.get("price_trend") or {}
+    price_candles = price.get("candles")
+    if isinstance(price_candles, list) and len(price_candles) >= 21:
+        calc = _indicators(price_candles)
+        last_close = _n(price_candles[-1].get("close"))
+        if calc.get("vwap") is not None and calc.get("ema9") is not None and calc.get("ema21") is not None:
+            price = dict(price, above_vwap=last_close > calc["vwap"],
+                         ema9_above_ema21=calc["ema9"] > calc["ema21"])
+            if price.get("supertrend") is None:
+                price["supertrend"] = None
     if all(price.get(k) is not None for k in ("above_vwap", "ema9_above_ema21", "supertrend")):
         points = 35 if price["above_vwap"] and price["ema9_above_ema21"] and price["supertrend"] == "BULLISH" else -35 if (not price["above_vwap"] and not price["ema9_above_ema21"] and price["supertrend"] == "BEARISH") else 0
         score += points; available += 35; details["price_trend"] = points
@@ -157,6 +184,11 @@ def market_verdict(inputs):
         score += points; available += 30; details["option_chain"] = points
     else: details["option_chain"] = "DATA UNAVAILABLE"
     momentum = inputs.get("momentum") or {}
+    momentum_candles = momentum.get("candles")
+    if isinstance(momentum_candles, list) and len(momentum_candles) >= 21:
+        calc = _indicators(momentum_candles)
+        momentum = dict(momentum, rsi14=momentum.get("rsi14") if momentum.get("rsi14") is not None else calc.get("rsi14"),
+                        rvol=momentum.get("rvol") if momentum.get("rvol") is not None else calc.get("rvol"))
     rsi, rvol = _n(momentum.get("rsi14")), _n(momentum.get("rvol"))
     if rsi is not None and rvol is not None:
         points = 20 if rsi > 60 and rvol > 1.3 else -20 if rsi < 40 and rvol > 1.3 else 0
