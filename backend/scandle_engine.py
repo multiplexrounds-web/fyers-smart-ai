@@ -247,6 +247,10 @@ def next_candle_probability(candle, previous_candles, indicators):
         rsi = _rsi(closes, 14)
     if adx is None and len(previous_candles) >= 29:
         adx = _adx(previous_candles + [candle], 14)
+    ema9 = _n(indicators.get("ema9")) or _ema(closes, 9)
+    ema21 = _n(indicators.get("ema21")) or _ema(closes, 21)
+    if indicators.get("ema9") is None:
+        indicators = dict(indicators, ema9=ema9, ema21=ema21)
     rsi_previous = _rsi(closes[:-1], 14) if len(closes) > 15 else None
     rsi_rising = indicators.get("rsi_rising") is True or (rsi is not None and rsi_previous is not None and rsi > rsi_previous)
     if rsi is None or adx is None:
