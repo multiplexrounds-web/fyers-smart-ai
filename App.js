@@ -658,14 +658,14 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <Row label="PCR / Max Pain" value={optionFmt(optionSummary.pcr,3)+' / '+optionFmt(optionSummary.max_pain)}/>
  </Card> <Card title="AI AUTOMATIC STRIKE SELECTION">
   <Row label="Strike selection" value="AI AUTOMATIC"/>
-  <Row label="Required timeframes" value="1m + 3m + 5m"/>
+  <Row label="Required timeframes" value="1m Entry + 3m Trend Filter"/>
   <Row label="Engine signal" value={smartScalpDecision?.signal||'WAIT'}/>
   <Row label="Selected contract" value={smartScalpDecision?.selected_contract?String(smartScalpDecision.selected_contract.strike_price)+' '+smartScalpDecision.selected_contract.option_type:'--'}/>
   <Row label="Trade Quality Score" value={smartScalpDecision?.trade_quality_score!==null&&smartScalpDecision?.trade_quality_score!==undefined?String(smartScalpDecision.trade_quality_score)+'/100':'--'}/>
   <Row label="Entry / Stop Loss" value={smartScalpDecision?.entry!==null&&smartScalpDecision?.entry!==undefined?showMetric(smartScalpDecision.entry)+' / '+showMetric(smartScalpDecision.stop_loss):'--'}/>
   <Row label="Target 1 / Target 2" value={smartScalpDecision?.target_1!==null&&smartScalpDecision?.target_1!==undefined?showMetric(smartScalpDecision.target_1)+' / '+showMetric(smartScalpDecision.target_2):'--'}/>
   {(smartScalpDecision?.reasons||['Waiting for verified multi-timeframe inputs.']).map((reason,index)=><AppText key={'scalp-reason-'+index} style={s.settingDesc}>• {reason}</AppText>)}
-  <AppText style={s.settingDesc}>No Trade Zone is enabled. The Engine requires valid 1m, 3m and 5m candles, Central Engine confirmation, a fresh live option chain, confirming OI and complete contract Greeks. Check the reasons above for any missing input.</AppText>
+  <AppText style={s.settingDesc}>No Trade Zone is enabled. The Engine requires valid 1m entry and 3m trend candles, Central Engine confirmation, a fresh live option chain, confirming OI and complete contract Greeks. Check the reasons above for any missing input.</AppText>
  </Card>
  <Card title={'OPTION CHAIN • '+selectedIndex} extra={<AppText style={optionChainStatus==='live'?s.green:s.accent}>{optionChainStatus==='live'?'● FYERS LIVE':'● '+optionChainStatus.toUpperCase()}</AppText>}>
   <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
@@ -717,7 +717,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <Row label="Entry / Stop Loss" value={smartScalpDecision?.entry!==null&&smartScalpDecision?.entry!==undefined?showMetric(smartScalpDecision.entry)+' / '+showMetric(smartScalpDecision.stop_loss):'--'}/>
   <Row label="Target 1 / Target 2" value={smartScalpDecision?.target_1!==null&&smartScalpDecision?.target_1!==undefined?showMetric(smartScalpDecision.target_1)+' / '+showMetric(smartScalpDecision.target_2):'--'}/>
   <Row label="Risk" value={riskScore===null?'--':riskScore+'/100 • '+riskLevel}/>
-  <Row label="Decision explanation" value={(smartScalpDecision?.reasons||['Waiting for verified 1m, 3m and 5m inputs.']).join(' ')}/>
+  <Row label="Decision explanation" value={(smartScalpDecision?.reasons||['Waiting for verified 1m entry and 3m trend inputs.']).join(' ')}/>
  </Card>
  <Card title="TECHNICAL + OPTION GREEKS">
   <Row label="EMA 20 / EMA 50" value={showMetric(analysisIndicators.ema20)+' / '+showMetric(analysisIndicators.ema50)}/>
