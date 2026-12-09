@@ -84,8 +84,9 @@ def evaluate_entry_triggers(entry_candles, trend_candles, vwap=None):
     vwap = _n(vwap if vwap is not None else entry.get("vwap"))
     if None in (close, op, high, low, ph, pl, vwap) or None in (trend["ema9"], trend["ema21"]):
         return {"status": "DATA_UNAVAILABLE", "triggers": []}
-    bull = close > vwap and trend["ema9"] > trend["ema21"]
-    bear = close < vwap and trend["ema9"] < trend["ema21"]
+    trend_close = _n(trend_candles[-1].get("close"))
+    bull = close > vwap and trend_close is not None and trend_close > vwap and trend["ema9"] > trend["ema21"]
+    bear = close < vwap and trend_close is not None and trend_close < vwap and trend["ema9"] < trend["ema21"]
     ema9, ema21 = entry["ema9"], entry["ema21"]
     if ema9 is None or ema21 is None:
         return {"status": "DATA_UNAVAILABLE", "triggers": []}
@@ -118,9 +119,12 @@ def evaluate_entry_triggers(entry_candles, trend_candles, vwap=None):
             if close < range_low:
                 triggers.append("C_MICRO_BREAKOUT_BEARISH")
                 break
-    return {"status": "READY", "triggers": list(dict.fromkeys(triggers)),
-            "trend_5m": "BULLISH" if trend["ema9"] > trend["ema21"] else "BEARISH" if trend["ema9"] < trend["ema21"] else "SIDEWAYS",
-            "atr14_5m": trend["atr14"], "entry_indicators": entry}
+    atr_pass = trend["atr14"] is not None and trend["atr14"] >= 12
+    return {"status": "READY" if atr_pass else "ATR_FILTER_BLOCKED",
+            "triggers": list(dict.fromkeys(triggers)) if atr_pass else [],
+            "trend_5m": "BULLISH" if bull else "BEARISH" if bear else "SIDEWAYS",
+            "atr14_5m": trend["atr14"], "atr_filter_passed": atr_pass,
+            "entry_indicators": entry}
 
 
 def risk_levels(entry_index, atr14):
@@ -128,8 +132,9 @@ def risk_levels(entry_index, atr14):
     entry, atr = _n(entry_index), _n(atr14)
     if entry is None or atr is None:
         return {"status": "DATA_UNAVAILABLE"}
-    sl_points = max(10.0, min(12.0, 0.85 * atr))
+    sl_points = 0.85 * atr
     return {"status": "READY", "stop_loss_points": round(sl_points, 2),
+            "user_sl_range_points": [10, 12],
             "target_1_points": 20, "target_2_points": 30,
             "target_1_quantity_percent": 70, "target_2_quantity_percent": 30,
             "breakeven_trigger_points": 12, "runner_stop_after_t1_points": 15,
@@ -213,7 +218,7 @@ def next_candle_probability(candle, previous_candles, indicators):
     upper = (h-max(o,c))/span*100
     lower = (min(o,c)-l)/span*100
     green = c > o
-    candle_points = 35 if green and body >= 65 and upper < 15 else 28 if green and lower >= 45 else 8 if green and upper >= 40 else 0
+    candle_points = 35 if green and body >= 65 and upper < 15 else 28 if lower >= 45 else 8 if green and upper >= 40 else 0
     close, vwap, ema9, ema21 = c, *(_n(indicators.get(k)) for k in ("vwap", "ema9", "ema21"))
     if None in (vwap, ema9, ema21):
         trend_points = None
