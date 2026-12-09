@@ -877,33 +877,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <Row label="Targets" value="+20 (70%) / +30 (30%)"/>
   <Row label="Trailing" value="+12 Cost-to-Cost • T1 then +15"/>
  </Card>
- <Card title="AI STRIKE • GREEK PROFIT SCANNER" extra={<AppText style={optionChainStatus==='live'?s.green:s.accent}>{aiStrikeReady?'● CALCULATED':'● '+optionChainStatus.toUpperCase()}</AppText>}>
-  <AppText style={s.settingDesc}>25-point index move estimate • Existing Option Chain snapshot • READ ONLY</AppText>
-  <View style={[s.split,{marginTop:10}]}>
-   <View style={{flex:1,backgroundColor:'#20C77918',borderRadius:9,padding:10,marginRight:5}}>
-    <AppText style={{color:'#20C779',fontWeight:'900',fontSize:12}}>CE BEST PICK</AppText>
-    <AppText style={[s.value,{color:'#20C779',marginTop:5}]}>{aiStrikeCE?optionFmt(aiStrikeCE.row.strike_price)+' CE':'DATA UNAVAILABLE'}</AppText>
-    <AppText style={s.chartCaption}>LTP ₹{aiStrikeCE?optionFmt(aiStrikeCE.row.ltp,2):'--'} • Score {aiStrikeCE?aiStrikeCE.score+'/100':'--'}</AppText>
-    <AppText style={s.chartCaption}>Est. {aiStrikeCE?(aiStrikeCE.gain>=0?'+':'')+optionFmt(aiStrikeCE.gain,2)+' pts':'--'} • ROI {aiStrikeCE?optionFmt(aiStrikeCE.roi,1)+'%':'--'}</AppText>
-   </View>
-   <View style={{flex:1,backgroundColor:'#F06B7218',borderRadius:9,padding:10,marginLeft:5}}>
-    <AppText style={{color:'#F06B72',fontWeight:'900',fontSize:12}}>PE BEST PICK</AppText>
-    <AppText style={[s.value,{color:'#F06B72',marginTop:5}]}>{aiStrikePE?optionFmt(aiStrikePE.row.strike_price)+' PE':'DATA UNAVAILABLE'}</AppText>
-    <AppText style={s.chartCaption}>LTP ₹{aiStrikePE?optionFmt(aiStrikePE.row.ltp,2):'--'} • Score {aiStrikePE?aiStrikePE.score+'/100':'--'}</AppText>
-    <AppText style={s.chartCaption}>Est. {aiStrikePE?(aiStrikePE.gain>=0?'+':'')+optionFmt(aiStrikePE.gain,2)+' pts':'--'} • ROI {aiStrikePE?optionFmt(aiStrikePE.roi,1)+'%':'--'}</AppText>
-   </View>
-  </View>
-  <AppText style={[s.settingTitle,{marginTop:12}]}>GREEK PROFIT MATRIX</AppText>
-  {['CE','PE'].map(type=>{const picks=aiStrikeCandidates(type).slice(0,4);return <View key={type} style={{marginTop:7}}>
-   <AppText style={{color:type==='CE'?'#20C779':'#F06B72',fontWeight:'900',fontSize:11,marginBottom:5}}>{type} STRIKES</AppText>
-   {picks.length?picks.map(p=><View key={type+'-'+p.row.strike_price} style={[s.split,{paddingVertical:7,borderBottomWidth:1,borderColor:'#77847725'}]}>
-    <View style={{flex:1}}><AppText style={s.rowLabel}>{optionFmt(p.row.strike_price)} • LTP ₹{optionFmt(p.row.ltp,2)}</AppText><AppText style={s.chartCaption}>Δ {optionFmt(p.row.delta,3)} • Γ {optionFmt(p.row.gamma,5)} • Θ/hr {optionFmt(p.row.theta,2)}</AppText></View>
-    <View style={{alignItems:'flex-end'}}><AppText style={{color:accent,fontWeight:'900'}}>{p.score}/100</AppText><AppText style={s.chartCaption}>{p.gain>=0?'+':''}{optionFmt(p.gain,2)} pts • {optionFmt(p.roi,1)}%</AppText></View>
-   </View>):<AppText style={s.settingDesc}>Greek values unavailable for {type} contracts.</AppText>}
-  </View>})}
-  <AppText style={[s.settingDesc,{marginTop:9}]}>Estimate assumes a favourable 25-point move and 5-minute holding; Theta is treated as points/hour. Vega impact is excluded until IV-change input is available. Score is a relative ranking, not guaranteed profit probability.</AppText>
-  <Row label="Gamma / Theta / IV alerts" value="PENDING • trigger validation required"/>
- </Card>
+
  <Card title="AI MARKET VERDICT">
   <Row label="Score / available points" value={scandleDecision?.market_verdict?.score_label||'PENDING'}/>
   <Row label="Verdict" value={scandleDecision?.market_verdict?.verdict||'PENDING'}/>
@@ -931,6 +905,33 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <View style={s.split}><AppText style={s.rowLabel}>ATM STRIKE</AppText><AppText style={s.value}>{optionFmt(optionAtm)}</AppText></View>
   <Row label="PCR (OI)" value={optionFmt(optionSummary.pcr,3)}/>
   <Row label="MAX PAIN" value={optionFmt(optionSummary.max_pain)}/>
+ </Card>
+ <Card title="AI STRIKE • GREEK PROFIT SCANNER" extra={<AppText style={optionChainStatus==='live'?s.green:s.accent}>{aiStrikeReady?'● CALCULATED':'● '+optionChainStatus.toUpperCase()}</AppText>}>
+  <AppText style={s.settingDesc}>25-point index move estimate • Existing Option Chain snapshot • READ ONLY</AppText>
+  <View style={[s.split,{marginTop:10}]}>
+   <View style={{flex:1,backgroundColor:'#20C77918',borderRadius:9,padding:10,marginRight:5}}>
+    <AppText style={{color:'#20C779',fontWeight:'900',fontSize:12}}>CE BEST PICK</AppText>
+    <AppText style={[s.value,{color:'#20C779',marginTop:5}]}>{aiStrikeCE?optionFmt(aiStrikeCE.row.strike_price)+' CE':'DATA UNAVAILABLE'}</AppText>
+    <AppText style={s.chartCaption}>LTP ₹{aiStrikeCE?optionFmt(aiStrikeCE.row.ltp,2):'--'} • Score {aiStrikeCE?aiStrikeCE.score+'/100':'--'}</AppText>
+    <AppText style={s.chartCaption}>Est. {aiStrikeCE?(aiStrikeCE.gain>=0?'+':'')+optionFmt(aiStrikeCE.gain,2)+' pts':'--'} • ROI {aiStrikeCE?optionFmt(aiStrikeCE.roi,1)+'%':'--'}</AppText>
+   </View>
+   <View style={{flex:1,backgroundColor:'#F06B7218',borderRadius:9,padding:10,marginLeft:5}}>
+    <AppText style={{color:'#F06B72',fontWeight:'900',fontSize:12}}>PE BEST PICK</AppText>
+    <AppText style={[s.value,{color:'#F06B72',marginTop:5}]}>{aiStrikePE?optionFmt(aiStrikePE.row.strike_price)+' PE':'DATA UNAVAILABLE'}</AppText>
+    <AppText style={s.chartCaption}>LTP ₹{aiStrikePE?optionFmt(aiStrikePE.row.ltp,2):'--'} • Score {aiStrikePE?aiStrikePE.score+'/100':'--'}</AppText>
+    <AppText style={s.chartCaption}>Est. {aiStrikePE?(aiStrikePE.gain>=0?'+':'')+optionFmt(aiStrikePE.gain,2)+' pts':'--'} • ROI {aiStrikePE?optionFmt(aiStrikePE.roi,1)+'%':'--'}</AppText>
+   </View>
+  </View>
+  <AppText style={[s.settingTitle,{marginTop:12}]}>GREEK PROFIT MATRIX</AppText>
+  {['CE','PE'].map(type=>{const picks=aiStrikeCandidates(type).slice(0,4);return <View key={type} style={{marginTop:7}}>
+   <AppText style={{color:type==='CE'?'#20C779':'#F06B72',fontWeight:'900',fontSize:11,marginBottom:5}}>{type} STRIKES</AppText>
+   {picks.length?picks.map(p=><View key={type+'-'+p.row.strike_price} style={[s.split,{paddingVertical:7,borderBottomWidth:1,borderColor:'#77847725'}]}>
+    <View style={{flex:1}}><AppText style={s.rowLabel}>{optionFmt(p.row.strike_price)} • LTP ₹{optionFmt(p.row.ltp,2)}</AppText><AppText style={s.chartCaption}>Δ {optionFmt(p.row.delta,3)} • Γ {optionFmt(p.row.gamma,5)} • Θ/hr {optionFmt(p.row.theta,2)}</AppText></View>
+    <View style={{alignItems:'flex-end'}}><AppText style={{color:accent,fontWeight:'900'}}>{p.score}/100</AppText><AppText style={s.chartCaption}>{p.gain>=0?'+':''}{optionFmt(p.gain,2)} pts • {optionFmt(p.roi,1)}%</AppText></View>
+   </View>):<AppText style={s.settingDesc}>Greek values unavailable for {type} contracts.</AppText>}
+  </View>})}
+  <AppText style={[s.settingDesc,{marginTop:9}]}>Estimate assumes a favourable 25-point move and 5-minute holding; Theta is treated as points/hour. Vega impact is excluded until IV-change input is available. Score is a relative ranking, not guaranteed profit probability.</AppText>
+  <Row label="Gamma / Theta / IV alerts" value="PENDING • trigger validation required"/>
  </Card>
  <Card title="AI MARKET VERDICT" extra={<AppText style={optionVerdictReady?s.green:s.accent}>{optionVerdictReady?'● CALCULATED':'● PENDING'}</AppText>}>
   <View style={{alignItems:'center',paddingVertical:12}}><AppText style={{fontSize:25,fontWeight:'900',color:optionVerdict==='BULLISH'?'#20C779':optionVerdict==='BEARISH'?'#F06B72':accent}}>{optionVerdict}</AppText><AppText style={[s.settingTitle,{marginTop:5}]}>PCR + FYERS AI MARKET BIAS</AppText></View>
