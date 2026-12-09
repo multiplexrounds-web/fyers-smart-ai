@@ -250,7 +250,7 @@ def next_candle_probability(candle, previous_candles, indicators):
     upper = (h-max(o,c))/span*100
     lower = (min(o,c)-l)/span*100
     green = c > o
-    candle_points = 35 if green and body >= 65 and upper < 15 else 28 if lower >= 45 else 8 if green and upper >= 40 else 0
+    candle_points = 35 if green and body >= 65 and upper < 15 else 28 if green and lower >= 45 else 8 if green and upper >= 40 else 0
     # Derive missing technical inputs from the same supplied 5m candle snapshot.
     history = [x for x in previous_candles if isinstance(x, dict)]
     all_candles = history + [candle]
@@ -311,7 +311,7 @@ def next_candle_probability(candle, previous_candles, indicators):
         rsi_points = None
     elif 55 <= rsi <= 72 and rsi_rising and adx > 20:
         rsi_points = 15
-    elif rsi < 30:
+    elif rsi < 30 and green:
         rsi_points = 11
     elif rsi > 76:
         rsi_points = 4
