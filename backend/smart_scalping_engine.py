@@ -246,8 +246,25 @@ def build_smart_scalping_decision(payload):
     risk_score = _number(payload.get("risk_score"))
     central = payload.get("central_decision") or {}
     central_risk = _number(((central.get("tool_contexts") or {}).get("risk_meter") or {}).get("score"))
-    if risk_score is None or risk_score >= 65 or central_risk is not None and central_risk >= 65:
-        return _wait(["Market risk is unavailable or too high (65/100 or above)."], timeframe_results)
+    if risk_score is None:
+        return _wait(["Central AI risk score is not live/available; waiting for a verified risk score."], timeframe_results)
+    if risk_score >= 65:
+        return _wait([f"Central AI risk score is {round(risk_score, 1)}/100; entries are blocked at 65 or above."], timeframe_results)
+    if central_risk is not None and central_risk >= 65:
+        return _wait([f"Central risk-meter score is {round(central_risk, 1)}/100; entries are blocked at 65 or above."], timeframe_results)
+
+    # Optional caller-supplied read-only exit state. No order/position management is performed here.
+    reentry_state = payload.get("reentry_state")
+    if isinstance(reentry_state, dict) and reentry_state.get("target_hit") is True:
+        candles_since_target = reentry_state.get("completed_1m_candles_since_target")
+        try:
+            candles_since_target = int(candles_since_target)
+        except (TypeError, ValueError, OverflowError):
+            candles_since_target = None
+        if candles_since_target is None:
+            return _wait(["Re-entry blocked: target was hit, but completed 1m candle count was not supplied."], timeframe_results)
+        if candles_since_target < 2:
+            return _wait([f"Re-entry cooldown active: {max(0, 2 - candles_since_target)} completed 1m candle(s) remaining after target hit."], timeframe_results)
 
     chain = payload.get("option_chain") or {}
     if chain.get("status") != "live":
@@ -265,10 +282,14 @@ def build_smart_scalping_decision(payload):
     option_type = "CE" if direction == "BULLISH" else "PE"
     opposing_type = "PE" if option_type == "CE" else "CE"
     candidates = []
+    missing_greek_fields = set()
+    eligible_side_rows = 0
     for row in rows:
         if not isinstance(row, dict) or row.get("option_type") != option_type:
             continue
+        eligible_side_rows += 1
         values = {key: _number(row.get(key)) for key in ("strike_price", "ltp", "oi", "oi_change", "volume", "iv", "delta", "gamma", "theta", "vega")}
+        missing_greek_fields.update(key for key in ("iv", "delta", "gamma", "theta", "vega") if values[key] is None)
         if any(value is None for value in values.values()):
             continue
         if values["strike_price"] <= 0 or values["ltp"] <= 0 or values["oi"] <= 0 or values["volume"] <= 0 or values["oi_change"] <= 0:
@@ -280,7 +301,12 @@ def build_smart_scalping_decision(payload):
         values["distance"] = abs(values["strike_price"] - spot)
         candidates.append(values)
     if not candidates:
-        return _wait([f"No liquid {option_type} contract with complete Greeks and positive OI buildup."], timeframe_results)
+        if missing_greek_fields:
+            fields = ", ".join(sorted(missing_greek_fields))
+            return _wait([f"{option_type} option-chain rows are missing/unavailable Greeks: {fields}. No contract selected; the live option-chain feed was not modified."], timeframe_results, {
+                "greeks_diagnostic": {"checked_contracts": eligible_side_rows, "missing_fields": sorted(missing_greek_fields)}
+            })
+        return _wait([f"No liquid {option_type} contract passed price, OI, volume, OI-change and delta filters."], timeframe_results)
 
     preferred_oi = sum(max(0, _number(row.get("oi_change")) or 0) for row in rows
                        if isinstance(row, dict) and row.get("option_type") == option_type)
@@ -326,6 +352,13 @@ def build_smart_scalping_decision(payload):
         "stop_loss_points": 9.0, "target_1": target_1, "target_2": target_2,
         "target_1_points": 20.0, "target_2_points": 30.0,
         "target_1_quantity_percent": 70, "target_2_quantity_percent": 30,
+        "booking_guidance": {
+            "at_target_1": "Indicative only: book 70% of planned quantity at Entry +20 premium points.",
+            "remaining_30_percent": "Hold remaining 30% toward Entry +30 premium points, subject to manual review.",
+            "at_gain_12": "Indicative only: move protective stop to entry (cost-to-cost).",
+            "after_target_1": "Indicative only: runner stop at Entry +15 premium points.",
+            "execution": "READ_ONLY_GUIDANCE_NO_ORDERS_OR_AUTOMATIC_BOOKING",
+        },
         "breakeven_trigger_points": 12.0, "target_1_runner_stop_points": 15.0,
         "trailing_rules": {
             "after_premium_gain_12": "MOVE_STOP_TO_ENTRY",
@@ -337,7 +370,11 @@ def build_smart_scalping_decision(payload):
         "volume_ratio": round(volume_ratio, 2) if volume_ratio is not None else None,
         "atr_3m": round(atr, 2),
         "reentry_cooldown_candles": 2,
-        "reentry_cooldown_note": "A fresh signal is eligible after two completed 1m candles; exit/target state must be supplied by the caller to enforce post-target re-entry.",
+        "reentry_cooldown_enforcement": (
+            "ENFORCED_FROM_CALLER_STATE" if isinstance(reentry_state, dict) and reentry_state.get("target_hit") is True
+            else "NO_TARGET_EVENT_SUPPLIED"
+        ),
+        "reentry_cooldown_note": "Two completed 1m candles are required after a target hit. Enforcement is possible only when the caller supplies reentry_state; this read-only engine does not track positions or infer fills.",
         "reasons": [
             "3m EMA9/EMA21 and VWAP trend filter aligned.",
             "At least one requested 1m pullback/VWAP/micro-breakout trigger confirmed.",
