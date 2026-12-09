@@ -234,6 +234,8 @@ def build_smart_scalping_decision(payload):
     }
     if not triggers:
         return _wait(["No 1m 9-EMA pullback, VWAP bounce/rejection or 3-4 candle micro-breakout trigger."], timeframe_results)
+    if isinstance(reentry_state, dict) and reentry_state.get("target_hit") is True and "A_9_EMA_PULLBACK" not in triggers:
+        return _wait(["Re-entry is eligible after the two-candle cooldown only on a fresh 9-EMA pullback; current trigger does not qualify."], timeframe_results)
 
     wick_ratio = _number(trigger_details.get("rejection_wick_ratio"))
     if wick_ratio is None or wick_ratio >= 0.45:
