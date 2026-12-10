@@ -181,8 +181,10 @@ def evaluate_technical_greeks(indicators=None, tool_inputs=None, now=None):
     spot = _num(tools.get("spot_price")) or price
     if not rows or spot <= 0:
         return _pending("Waiting for verified option-chain Delta and IV inputs.")
-    atm = math.floor(spot / 50.0) * 50.0
+    atm = math.floor(spot / 50.0 + 0.5) * 50.0
     vix = _num(tools.get("india_vix"))
+    if vix is None:
+        return _pending("India VIX unavailable; waiting for verified risk input.")
 
     results = {}
     for side in ("CE", "PE"):
