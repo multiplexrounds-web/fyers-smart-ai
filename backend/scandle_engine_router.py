@@ -1,0 +1,47 @@
+"""SCandle decision API over existing caller-supplied snapshots only.
+
+This router performs no market-data I/O, polling, WebSocket access or order execution.
+"""
+from fastapi import APIRouter, Body
+
+from backend.scandle_engine import (
+    evaluate_entry_triggers,
+    market_verdict,
+    next_candle_probability,
+    risk_levels,
+)
+
+router = APIRouter()
+
+
+@router.post("/scandle-engine/decision")
+def scandle_decision(payload: dict = Body(...)):
+    timeframes = payload.get("timeframes") or {}
+    entry_tf = str(payload.get("entry_timeframe") or "1")
+    entry_candles = timeframes.get(entry_tf)
+    trend_candles = timeframes.get("5")
+
+    entry = evaluate_entry_triggers(entry_candles, trend_candles)
+    entry_details = entry.get("entry_indicators") or {}
+    trend_details = entry_details
+
+    risk = risk_levels(payload.get("index_entry"), entry.get("atr14_5m"))
+    verdict = market_verdict(payload.get("verdict_inputs") or {})
+
+    probability_candle = payload.get("probability_candle")
+    probability_history = payload.get("probability_history")
+    if probability_history is None:
+        probability_history = trend_candles[:-1] if isinstance(trend_candles, list) else []
+    probability = next_candle_probability(
+        probability_candle,
+        probability_history,
+        payload.get("probability_indicators") or {},
+    )
+
+    return {
+        "status": "READY" if probability.get("status") == "READY" else "PENDING",
+        "entry": entry,
+        "risk": risk,
+        "market_verdict": verdict,
+        "next_5m_probability": probability,
+    }
