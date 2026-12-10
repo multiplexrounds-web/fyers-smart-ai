@@ -12,6 +12,7 @@ from backend.decision_engine import build_decision_context
 from backend.fyers_stream import create_stream_router
 from backend.option_chain_stream import create_option_stream_router
 from backend.smart_scalping_router import router as smart_scalping_router
+from backend.scandle_engine_router import router as scandle_engine_router
 
 app = FastAPI(title="FYERS SMART AI - Read Only")
 
@@ -29,6 +30,8 @@ app.include_router(create_option_stream_router(lambda: (os.getenv("FYERS_APP_ID"
 
 # Independent read-only scalping decision endpoint; does not access market feeds.
 app.include_router(smart_scalping_router)
+# Pure SCandle calculations over caller-supplied existing snapshots only.
+app.include_router(scandle_engine_router)
 
 
 def _config():
