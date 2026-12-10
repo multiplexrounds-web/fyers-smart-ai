@@ -72,7 +72,7 @@ def _rsi(values, period=14):
 
 
 def _macd(values):
-    if len(values) < 35:
+    if len(values) < 36:
         return None
     alpha12, alpha26 = 2 / 13, 2 / 27
     fast = sum(values[:12]) / 12
@@ -239,12 +239,13 @@ def evaluate_technical_greeks(indicators=None, tool_inputs=None, now=None):
         else:
             risk_level = "PENDING"
 
+        delta_text = f"{abs(delta):.2f}" if delta is not None else "unavailable"
         explanation = (
             f"3m trend {'confirmed' if trend_ok else 'not confirmed'}; "
             f"1m VWAP {'aligned' if vwap_ok else 'not aligned'}; RSI {rsi:.2f}; "
             f"MACD crossover {'confirmed' if macd_ok else 'not confirmed'}; "
             f"volume spike {'confirmed' if volume_spike else 'not confirmed'}; "
-            f"Delta {abs(delta):.2f} and IV {'verified' if greek_ok else 'unavailable'}."
+            f"Delta {delta_text} and IV {'verified' if greek_ok else 'unavailable'}."
         )
         results[side] = {
             "signal": signal, "score": score, "quality": "HIGH QUALITY" if score >= 80 else "MODERATE QUALITY" if score >= 70 else "WAIT",
@@ -255,7 +256,9 @@ def evaluate_technical_greeks(indicators=None, tool_inputs=None, now=None):
                        "breakout_15x1m": breakout_ok, "volume_spike_1m": volume_spike, "greeks_delta_iv": greek_ok},
         }
 
-    preferred = "CE" if results["CE"]["signal"] == "BUY CE" else "PE" if results["PE"]["signal"] == "BUY PE" else None
+    ce_ready = results["CE"]["signal"] == "BUY CE"
+    pe_ready = results["PE"]["signal"] == "BUY PE"
+    preferred = "CE" if ce_ready and not pe_ready else "PE" if pe_ready and not ce_ready else None
     return {
         "status": "ready" if preferred else "pending", "signal": results[preferred]["signal"] if preferred else "WAIT",
         "market_bias": "BULLISH" if preferred == "CE" else "BEARISH" if preferred == "PE" else "PENDING",
