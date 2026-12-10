@@ -161,7 +161,7 @@ export default function App(){
  const [indexCalculationEnabled,setIndexCalculationEnabled]=useState({NIFTY:true,BANKNIFTY:true,FINNIFTY:true,SENSEX:true});
  const [indexCalculationReady,setIndexCalculationReady]=useState(false);
  useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_index_calculation_control_v1');if(active&&saved){const parsed=JSON.parse(saved);setIndexCalculationEnabled(previous=>Object.fromEntries(Object.keys(previous).map(key=>[key,key==='NIFTY'?true:parsed?.[key]!==false])));}}catch(e){}finally{if(active)setIndexCalculationReady(true);}})();return()=>{active=false};},[]);
- const toggleIndexCalculation=(index,enabled)=>{if(index==='NIFTY')return;setIndexCalculationEnabled(previous=>{const next={...previous,NIFTY:true,[index]:enabled};SecureStore.setItemAsync('vgrow_index_calculation_control_v1',JSON.stringify(next)).catch(()=>{});return next;});};
+ const toggleIndexCalculation=(index,enabled)=>{if(index==='NIFTY')return;const next={...indexCalculationEnabled,NIFTY:true,[index]:enabled};setIndexCalculationEnabled(next);SecureStore.setItemAsync('vgrow_index_calculation_control_v1',JSON.stringify(next)).catch(()=>{});};
  useEffect(()=>{if(!indexCalculationReady)return;SecureStore.setItemAsync('vgrow_index_calculation_control_v1',JSON.stringify(indexCalculationEnabled)).catch(()=>{});},[indexCalculationEnabled,indexCalculationReady]);
  const [marketQuotes,setMarketQuotes]=useState({});
  const [optionChain,setOptionChain]=useState(null);
