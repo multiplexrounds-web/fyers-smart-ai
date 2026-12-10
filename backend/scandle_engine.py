@@ -266,6 +266,7 @@ def next_candle_probability(candle, previous_candles, indicators):
         indicators["ema9_pullback_bounce"] = l <= e9 <= h and c > e9 and c > o
     close, vwap, ema9, ema21 = c, *(_n(indicators.get(k)) for k in ("vwap", "ema9", "ema21"))
     if None in (vwap, ema9, ema21):
+        # Missing inputs remain unavailable; do not manufacture a score.
         trend_points = None
     elif close > vwap and close > ema9 and ema9 > ema21:
         trend_points = 30
@@ -276,7 +277,8 @@ def next_candle_probability(candle, previous_candles, indicators):
     elif close < vwap and close < ema9:
         trend_points = 0
     else:
-        trend_points = None
+        # All trend inputs exist, but the setup is mixed/sideways: neutral half-score.
+        trend_points = 15
     rvol = _n(indicators.get("rvol"))
     if rvol is None:
         rvol = _rvol(all_candles, 20)
@@ -291,7 +293,8 @@ def next_candle_probability(candle, previous_candles, indicators):
     elif not green and rvol >= 1.3:
         volume_points = 0
     else:
-        volume_points = None
+        # RVOL is known, but it does not meet a directional bucket: neutral score.
+        volume_points = 8
     closes = [_n(x.get("close")) for x in history] + [c]
     closes = [x for x in closes if x is not None]
     rsi, adx = _n(indicators.get("rsi14")), _n(indicators.get("adx14"))
@@ -318,7 +321,8 @@ def next_candle_probability(candle, previous_candles, indicators):
     elif rsi < 45 and rsi_rising is False:
         rsi_points = 0
     else:
-        rsi_points = None
+        # RSI and ADX are available; unclassified momentum is treated as neutral.
+        rsi_points = 7
     components = {"candle_wick": candle_points, "trend": trend_points, "rvol": volume_points, "rsi_adx": rsi_points}
     if any(v is None for v in components.values()):
         return {"status": "PARTIAL_DATA", "components": components, "body_percent": round(body, 2),
