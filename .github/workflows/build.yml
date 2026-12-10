@@ -12,6 +12,7 @@ on:
       - feature/fix-next-candle-neutral-scoring
       - fix/smart-scalping-snapshot-diagnostics
       - fix/vgrow-performance-navigation-controls
+      # Rebuild current branch after index calculation stopper update
       - fix/vgrow-index-processing-kill-switch
 
 jobs:
