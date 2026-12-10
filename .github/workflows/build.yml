@@ -9,6 +9,7 @@ on:
       - feature/standalone-option-chain-service
       - feature/vgrow-safe-ai-integration-batch
       - feature/fix-next-candle-probability-route
+      - feature/fix-next-candle-neutral-scoring
 
 jobs:
   build:
