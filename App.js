@@ -182,24 +182,26 @@ export default function App(){
  const optionQuoteName=selectedIndex==='NIFTY'?'NIFTY 50':selectedIndex==='BANKNIFTY'?'BANK NIFTY':selectedIndex;
  const optionSpot=selectedIndexCalculationEnabled?(Number(optionChain?.underlying_value)>0?Number(optionChain.underlying_value):(Number(marketQuotes?.[optionQuoteName]?.last_price)>0?Number(marketQuotes[optionQuoteName].last_price):null)):null;
  const optionExpiry=optionChain?.expiry_data?.[0]?.date||optionChain?.expiry_data?.[0]?.expiry||'--';
- const optionAtm=optionSpot&&optionRows.length?optionRows.reduce((best,row)=>Math.abs(row.strike_price-optionSpot)<Math.abs(best-optionSpot)?row.strike_price:best,optionRows[0].strike_price):null;
- const optionNearby=[...new Set(optionRows.filter(x=>Number(x.strike_price)>0&&['CE','PE'].includes(x.option_type)).map(x=>x.strike_price))].sort((x,y)=>x-y);
+ const optionAtm=useMemo(()=>optionSpot&&optionRows.length?optionRows.reduce((best,row)=>Math.abs(row.strike_price-optionSpot)<Math.abs(best-optionSpot)?row.strike_price:best,optionRows[0].strike_price):null,[optionSpot,optionRows]);
+ const optionNearby=useMemo(()=>[...new Set(optionRows.filter(x=>Number(x.strike_price)>0&&['CE','PE'].includes(x.option_type)).map(x=>x.strike_price))].sort((x,y)=>x-y),[optionRows]);
  const optionFmt=(v,d=0)=>v===null||v===undefined?'--':Number(v).toLocaleString('en-IN',{maximumFractionDigits:d});
  const optionCallOI=Number(optionSummary.call_oi)||0,optionPutOI=Number(optionSummary.put_oi)||0;
  const optionTotalOI=optionCallOI+optionPutOI;
  const optionPcr=optionSummary.pcr!==null&&optionSummary.pcr!==undefined&&Number.isFinite(Number(optionSummary.pcr))&&Number(optionSummary.pcr)>=0?Number(optionSummary.pcr):null;
  const optionSentiment=optionPcr===null?'PENDING':optionPcr>=1.2?'BULLISH (PCR)':optionPcr<=0.8?'BEARISH (PCR)':'NEUTRAL (PCR)';
  const optionDominance=optionCallOI===0&&optionPutOI===0?'--':optionPutOI>optionCallOI?'PE OI DOMINANT':optionCallOI>optionPutOI?'CE OI DOMINANT':'BALANCED';
- const scalpContract=optionRows.find(x=>x.strike_price===Number(scalpStrike)&&x.option_type===scalpType)||null;
+ const optionValidRows=useMemo(()=>optionRows.filter(x=>Number(x.strike_price)>0&&['CE','PE'].includes(x.option_type)),[optionRows]);
+ const optionCalls=useMemo(()=>optionValidRows.filter(x=>x.option_type==='CE'),[optionValidRows]);
+ const optionPuts=useMemo(()=>optionValidRows.filter(x=>x.option_type==='PE'),[optionValidRows]);
+ const optionContractByKey=useMemo(()=>{const lookup=new Map();for(const row of optionValidRows){const key=Number(row.strike_price)+':'+row.option_type;if(!lookup.has(key))lookup.set(key,row);}return lookup;},[optionValidRows]);
+ const scalpContract=optionContractByKey.get(Number(scalpStrike)+':'+scalpType)||null;
  const optionLiveReady=selectedIndexCalculationEnabled&&optionChainStatus==='live'&&optionRows.length>0&&Number(optionSpot)>0;
- const optionValidRows=optionRows.filter(x=>Number(x.strike_price)>0&&['CE','PE'].includes(x.option_type));
- const optionCalls=optionValidRows.filter(x=>x.option_type==='CE'),optionPuts=optionValidRows.filter(x=>x.option_type==='PE');
  const oiRank=(rows)=>[...rows].filter(x=>Number(x.oi)>0).sort((a,b)=>Number(b.oi)-Number(a.oi));
- const callOiRank=oiRank(optionCalls),putOiRank=oiRank(optionPuts);
+ const callOiRank=useMemo(()=>oiRank(optionCalls),[optionCalls]),putOiRank=useMemo(()=>oiRank(optionPuts),[optionPuts]);
  const callWall=callOiRank[0]||null,putWall=putOiRank[0]||null;
  const callWall2=callOiRank[1]||null,putWall2=putOiRank[1]||null;
- const atmCall=optionAtm===null?null:optionCalls.find(x=>Number(x.strike_price)===Number(optionAtm));
- const atmPut=optionAtm===null?null:optionPuts.find(x=>Number(x.strike_price)===Number(optionAtm));
+ const atmCall=optionAtm===null?null:optionContractByKey.get(Number(optionAtm)+':CE')||null;
+ const atmPut=optionAtm===null?null:optionContractByKey.get(Number(optionAtm)+':PE')||null;
  const greekRows=[atmCall,atmPut].filter(x=>x);
  const greekValue=(key)=>{const vals=greekRows.map(x=>Number(x[key])).filter(Number.isFinite);return vals.length?vals.reduce((a,b)=>a+b,0)/vals.length:null;};
  const greekReady=(key)=>greekRows.length===2&&greekRows.every(x=>x[key]!==null&&x[key]!==undefined&&Number.isFinite(Number(x[key])));
@@ -209,23 +211,21 @@ export default function App(){
  const optionTheta=greekReady('theta')?greekValue('theta'):null;
  const optionVega=greekReady('vega')?greekValue('vega'):null;
  // AI STRIKE derives picks only from the existing read-only option-chain snapshot.
- const aiStrikeScore=(row,rows)=>{
+ const aiStrikeScore=(row,maxGamma,oiMax)=>{
   const delta=Number(row.delta),gamma=Number(row.gamma),theta=Number(row.theta),ltp=Number(row.ltp),bid=Number(row.bid),ask=Number(row.ask),oi=Number(row.oi);
   if(![delta,gamma,theta,ltp].every(Number.isFinite)||ltp<=0)return null;
   const deltaScore=Math.max(0,35-Math.abs(Math.abs(delta)-0.625)*140);
-  const maxGamma=Math.max(0,...rows.map(x=>Number(x.gamma)).filter(Number.isFinite));
   const gammaScore=maxGamma>0?30*Math.max(0,gamma)/maxGamma:0;
   const thetaScore=Math.max(0,20-Math.abs(theta)*2);
   const spread=bid>0&&ask>=bid?ask-bid:null;
   const spreadScore=spread===null?0:Math.max(0,15*(1-Math.min(1,spread/Math.max(0.15,ltp*0.02))));
-  const oiMax=Math.max(0,...rows.map(x=>Number(x.oi)).filter(Number.isFinite));
   const liquidityScore=oiMax>0&&oi>0?spreadScore*(0.5+0.5*Math.min(1,oi/oiMax)):0;
   const move=row.option_type==='CE'?25:-25;
   const gain=delta*move+0.5*gamma*move*move+theta*(5/60);
   return {row,score:Math.max(0,Math.min(100,Math.round(deltaScore+gammaScore+thetaScore+liquidityScore))),gain,roi:gain/ltp*100};
  };
- const aiStrikeCandidates=(type)=>optionValidRows.filter(x=>x.option_type===type).map(x=>aiStrikeScore(x,optionValidRows.filter(y=>y.option_type===type))).filter(Boolean).sort((a,b)=>b.score-a.score);
- const aiStrikeCE=aiStrikeCandidates('CE')[0]||null,aiStrikePE=aiStrikeCandidates('PE')[0]||null;
+ const aiStrikeCandidates=(rows)=>{const maxGamma=Math.max(0,...rows.map(x=>Number(x.gamma)).filter(Number.isFinite));const oiMax=Math.max(0,...rows.map(x=>Number(x.oi)).filter(Number.isFinite));return rows.map(x=>aiStrikeScore(x,maxGamma,oiMax)).filter(Boolean).sort((a,b)=>b.score-a.score);};
+ const aiStrikeCE=useMemo(()=>aiStrikeCandidates(optionCalls)[0]||null,[optionCalls]),aiStrikePE=useMemo(()=>aiStrikeCandidates(optionPuts)[0]||null,[optionPuts]);
  const aiStrikeReady=optionChainStatus==='live'&&!!aiStrikeCE&&!!aiStrikePE;
 
  const straddle=Number(atmCall?.ltp)>0&&Number(atmPut?.ltp)>0?Number(atmCall.ltp)+Number(atmPut.ltp):null;
@@ -272,54 +272,58 @@ export default function App(){
   const radarGridPaths=useMemo(()=>[25,50,75,100].map(level=>Array.from({length:6},(_,i)=>{const angle=(-90+i*60)*Math.PI/180,r=radarRadius*level/100;return {x:radarCenter+Math.cos(angle)*r,y:radarCenter+Math.sin(angle)*r};}).map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ')+' Z'),[]);
  useEffect(()=>{let active=true;if(!selectedIndexCalculationEnabled||!optionChain){setSmartScalpDecision(null);return()=>{active=false;};}fetch("https://fyers-smart-ai-1.onrender.com/smart-scalping/decision",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({timeframes:smartScalpTimeframes||{},market_bias:aiAnalysis.market_bias,risk_score:riskScore,option_chain:{...optionChain,status:optionChainStatus},spot:optionSpot,option_chain_age_seconds:optionChainReceivedAt?Math.max(0,(Date.now()-optionChainReceivedAt)/1000):null,central_decision:centralDecision})}).then(response=>response.json()).then(data=>{if(active)setSmartScalpDecision(data);}).catch(()=>{if(active)setSmartScalpDecision({status:"pending",signal:"WAIT",reasons:["Scalping decision service unavailable."]});});return()=>{active=false;};},[selectedIndexCalculationEnabled,smartScalpTimeframes,optionChain,optionSpot,optionChainReceivedAt,aiAnalysis.market_bias,riskScore,centralDecision]);
  useEffect(()=>{let active=true;if(!selectedIndexCalculationEnabled){setScandleDecision(null);return()=>{active=false;};}const run=async()=>{const tf=smartScalpTimeframes||{};const five=tf['5'];const entry=tf[scandleEntryTimeframe];if(!Array.isArray(five)||!Array.isArray(entry)||five.length<30||entry.length<22){if(active)setScandleDecision(null);return;}const last=five[five.length-1];const chainRows=optionChain?.options_chain||[];const spot=Number(optionChain?.underlying_value);const atm=Number.isFinite(spot)&&chainRows.length?chainRows.reduce((best,row)=>Math.abs(Number(row.strike_price)-spot)<Math.abs(Number(best.strike_price)-spot)?row:best,chainRows[0])?.strike_price:null;const atmCall=chainRows.find(row=>Number(row.strike_price)===Number(atm)&&row.option_type==='CE');const atmPut=chainRows.find(row=>Number(row.strike_price)===Number(atm)&&row.option_type==='PE');const body={entry_timeframe:scandleEntryTimeframe,timeframes:{'1':tf['1'],'5':five},index_entry:last?.close,verdict_inputs:{price_trend:{candles:five,supertrend:analysisIndicators.supertrend_direction||null},option_chain:{pcr:optionChain?.summary?.pcr,atm_call_unwinding:atmCall&&Number.isFinite(Number(atmCall.oi_change))?Number(atmCall.oi_change)<0:null,atm_put_unwinding:atmPut&&Number.isFinite(Number(atmPut.oi_change))?Number(atmPut.oi_change)<0:null},momentum:{candles:five},breadth:{}},probability_candle:last,probability_history:five.slice(0,-1),probability_indicators:{}};try{const response=await fetch('https://fyers-smart-ai-1.onrender.com/scandle-engine/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error('SCandle calculation unavailable');if(active)setScandleDecision(data);}catch(e){if(active)setScandleDecision({status:'PENDING',message:'Calculation service unavailable'});}};run();return()=>{active=false};},[selectedIndexCalculationEnabled,smartScalpTimeframes,scandleEntryTimeframe,analysisIndicators,optionChain]);
- const scalpLast=scalpCandles[scalpCandles.length-1]||null;
- const scalpPrev=scalpCandles[scalpCandles.length-2]||null;
- const optionTrend=aiReady&&centralDecision?.tool_contexts?.trend_detection?.status==='ready'?centralDecision.tool_contexts.trend_detection.signal:null;
- const optionTrendStrength=aiReady&&Number.isFinite(Number(analysisIndicators.rsi14))?Math.round(Math.min(100,Math.abs(Number(analysisIndicators.rsi14)-50)*2)):null;
- const optionBullTrap=optionBreakout==='BREAKOUT'&&scalpCandles.length>=2&&Number(scalpLast?.close)<Number(scalpPrev?.high)?'POSSIBLE BULL TRAP':'NO CONFIRMED TRAP';
- const optionBearTrap=optionBreakout==='BREAKDOWN'&&scalpCandles.length>=2&&Number(scalpLast?.close)>Number(scalpPrev?.low)?'POSSIBLE BEAR TRAP':'NO CONFIRMED TRAP';
- const scalpSpot=Number(scalpLast?.close);
- const scalpRelVolume=scalpCandles.length>=21&&Number(scalpLast?.volume)>0?(Number(scalpLast.volume)/(scalpCandles.slice(-21,-1).reduce((sum,c)=>sum+Number(c.volume||0),0)/20||1)):null;
- const scalpTrendUp=Number(analysisIndicators.ema20)>Number(analysisIndicators.ema50)&&Number(analysisIndicators.rsi14)>=52&&Number(analysisIndicators.macd)>Number(analysisIndicators.macd_signal)&&Number(analysisIndicators.vwap)>0&&scalpSpot>=Number(analysisIndicators.vwap);
- const scalpTrendDown=Number(analysisIndicators.ema20)<Number(analysisIndicators.ema50)&&Number(analysisIndicators.rsi14)<=48&&Number(analysisIndicators.macd)<Number(analysisIndicators.macd_signal)&&Number(analysisIndicators.vwap)>0&&scalpSpot<=Number(analysisIndicators.vwap);
- const scalpOiReady=scalpContract?.oi!==null&&scalpContract?.oi!==undefined&&scalpContract?.oi_change!==null&&scalpContract?.oi_change!==undefined;
- const scalpVolumeReady=Number(scalpContract?.volume)>0&&scalpRelVolume!==null&&scalpRelVolume>=1;
- const scalpCandleBull=!!(scalpLast&&Number(scalpLast.close)>Number(scalpLast.open));
- const scalpCandleBear=!!(scalpLast&&Number(scalpLast.close)<Number(scalpLast.open));
- const scalpRecent=scalpCandles.slice(-11,-1);
- const scalpRecentHigh=scalpRecent.length?Math.max(...scalpRecent.map(x=>Number(x.high)||0)):null;
- const scalpRecentLow=scalpRecent.length?Math.min(...scalpRecent.map(x=>Number(x.low)||Infinity)):null;
- const scalpBreakoutUp=scalpRecentHigh!==null&&scalpSpot>scalpRecentHigh&&scalpRelVolume!==null&&scalpRelVolume>=1.2&&scalpCandleBull;
- const scalpBreakoutDown=scalpRecentLow!==null&&scalpSpot<scalpRecentLow&&scalpRelVolume!==null&&scalpRelVolume>=1.2&&scalpCandleBear;
- const scalpRsi=Number(analysisIndicators.rsi14);
- const scalpVwap=Number(analysisIndicators.vwap);
- const scalpVwapReclaimUp=!!(scalpPrev&&Number(scalpPrev.close)<=scalpVwap&&scalpSpot>scalpVwap&&scalpRsi>50&&scalpCandleBull);
- const scalpVwapReclaimDown=!!(scalpPrev&&Number(scalpPrev.close)>=scalpVwap&&scalpSpot<scalpVwap&&scalpRsi<50&&scalpCandleBear);
- const scalpRangeLow=scalpRecentLow>0&&scalpSpot<=scalpRecentLow*1.0025&&scalpRsi<=35&&scalpCandleBull;
- const scalpRangeHigh=scalpRecentHigh>0&&scalpSpot>=scalpRecentHigh*0.9975&&scalpRsi>=65&&scalpCandleBear;
- const scalpTrueRanges=scalpCandles.slice(-15).map((x,i,a)=>{const prev=a[i-1];const h=Number(x.high),l=Number(x.low),pc=prev?Number(prev.close):Number(x.close);return Math.max(0,h-l,Math.abs(h-pc),Math.abs(l-pc));}).filter(Number.isFinite);
- const scalpAtr=scalpTrueRanges.length?scalpTrueRanges.reduce((a,b)=>a+b,0)/scalpTrueRanges.length:null;
- const scalpBullSetups=[scalpTrendUp?'EMA/VWAP Momentum':null,scalpBreakoutUp?'Volume Breakout':null,scalpVwapReclaimUp?'VWAP Reclaim':null,scalpRangeLow?'Range Reversal':null].filter(Boolean);
- const scalpBearSetups=[scalpTrendDown?'EMA/VWAP Momentum':null,scalpBreakoutDown?'Volume Breakdown':null,scalpVwapReclaimDown?'VWAP Reclaim':null,scalpRangeHigh?'Range Reversal':null].filter(Boolean);
- const scalpDirection=scalpBullSetups.length>scalpBearSetups.length?'BULLISH':scalpBearSetups.length>scalpBullSetups.length?'BEARISH':'NEUTRAL';
- const scalpSelectedStrategy=scalpDirection==='BULLISH'?scalpBullSetups[0]||'No setup':scalpDirection==='BEARISH'?scalpBearSetups[0]||'No setup':'No confirmed setup';
- const scalpMarketCondition=scalpTrendUp?'Bullish Trend':scalpTrendDown?'Bearish Trend':scalpBreakoutUp?'Bullish Breakout':scalpBreakoutDown?'Bearish Breakout':scalpRangeLow||scalpRangeHigh?'Range Reversal':'Sideways / Unclear';
- const scalpOiConfirmation=scalpOiReady&&Number(scalpContract?.oi_change)>0;
- const scalpGreekConfirmation=scalpGreeks&&(scalpDirection==='BULLISH'?Number(scalpContract?.delta)>0.35:scalpDirection==='BEARISH'?Number(scalpContract?.delta)<-0.35:false);
- const scalpScore=Math.min(100,(scalpDirection==='BULLISH'?scalpBullSetups.length:scalpDirection==='BEARISH'?scalpBearSetups.length:0)*20+(scalpVolumeReady?15:0)+(scalpOiConfirmation?10:0)+(scalpGreekConfirmation?15:0)+(riskScore!==null&&riskScore<35?10:riskScore!==null&&riskScore<65?5:0));
- const scalpBullScore=scalpDirection==='BULLISH'?scalpScore:0;
- const scalpBearScore=scalpDirection==='BEARISH'?scalpScore:0;
- const scalpDataReady=aiReady&&optionChainStatus==='live'&&!!scalpContract&&Number(scalpContract.ltp)>0&&scalpOiReady&&scalpVolumeReady&&scalpGreeks&&Number.isFinite(scalpSpot)&&scalpSpot>0&&riskScore!==null&&riskScore<65&&scalpAtr!==null&&scalpAtr>0;
- const scalpDesiredType=scalpDirection==='BULLISH'?'CE':scalpDirection==='BEARISH'?'PE':null;
- const centralScalpContext=centralDecision?.tool_contexts?.smart_scalping;
- const scalpSignal=centralScalpContext?.status==='ready'&&['BUY CE','BUY PE'].includes(centralScalpContext.signal)?centralScalpContext.signal:'WAIT';
- const scalpSignalReason=centralScalpContext?.status==='ready'&&scalpSignal!=='WAIT'?'Central Engine confirmed '+scalpSignal+' using the existing adaptive strategy and option inputs.':!scalpDataReady?(riskScore!==null&&riskScore>=65?'Market risk is too high.':'Waiting for valid live candles, selected option, OI, Greeks, volume and ATR data.'):'Waiting for Central Engine confirmation; no independent scalping signal is issued.';
- const scalpIndexEntry=scalpSpot>0?scalpSpot:null;
- const scalpIndexStop=scalpSignal==='BUY CE'?scalpSpot-scalpAtr:scalpSignal==='BUY PE'?scalpSpot+scalpAtr:null;
- const scalpIndexTarget=scalpSignal==='BUY CE'?scalpSpot+scalpAtr*1.5:scalpSignal==='BUY PE'?scalpSpot-scalpAtr*1.5:null;
- const scalpPremiumEntry=Number(scalpContract?.ltp)>0?Number(scalpContract.ltp):null;
- const scalpPremiumStop=scalpPremiumEntry!==null&&scalpSignal!=='WAIT'?Math.max(0,scalpPremiumEntry*0.8):null;
- const scalpPremiumTarget=scalpPremiumEntry!==null&&scalpSignal!=='WAIT'?scalpPremiumEntry*1.3:null;
+ const scalpDerived=useMemo(()=>{
+  const scalpLast=scalpCandles[scalpCandles.length-1]||null;
+  const scalpPrev=scalpCandles[scalpCandles.length-2]||null;
+  const optionTrend=aiReady&&centralDecision?.tool_contexts?.trend_detection?.status==='ready'?centralDecision.tool_contexts.trend_detection.signal:null;
+  const optionTrendStrength=aiReady&&Number.isFinite(Number(analysisIndicators.rsi14))?Math.round(Math.min(100,Math.abs(Number(analysisIndicators.rsi14)-50)*2)):null;
+  const optionBullTrap=optionBreakout==='BREAKOUT'&&scalpCandles.length>=2&&Number(scalpLast?.close)<Number(scalpPrev?.high)?'POSSIBLE BULL TRAP':'NO CONFIRMED TRAP';
+  const optionBearTrap=optionBreakout==='BREAKDOWN'&&scalpCandles.length>=2&&Number(scalpLast?.close)>Number(scalpPrev?.low)?'POSSIBLE BEAR TRAP':'NO CONFIRMED TRAP';
+  const scalpSpot=Number(scalpLast?.close);
+  const scalpRelVolume=scalpCandles.length>=21&&Number(scalpLast?.volume)>0?(Number(scalpLast.volume)/(scalpCandles.slice(-21,-1).reduce((sum,c)=>sum+Number(c.volume||0),0)/20||1)):null;
+  const scalpTrendUp=Number(analysisIndicators.ema20)>Number(analysisIndicators.ema50)&&Number(analysisIndicators.rsi14)>=52&&Number(analysisIndicators.macd)>Number(analysisIndicators.macd_signal)&&Number(analysisIndicators.vwap)>0&&scalpSpot>=Number(analysisIndicators.vwap);
+  const scalpTrendDown=Number(analysisIndicators.ema20)<Number(analysisIndicators.ema50)&&Number(analysisIndicators.rsi14)<=48&&Number(analysisIndicators.macd)<Number(analysisIndicators.macd_signal)&&Number(analysisIndicators.vwap)>0&&scalpSpot<=Number(analysisIndicators.vwap);
+  const scalpOiReady=scalpContract?.oi!==null&&scalpContract?.oi!==undefined&&scalpContract?.oi_change!==null&&scalpContract?.oi_change!==undefined;
+  const scalpVolumeReady=Number(scalpContract?.volume)>0&&scalpRelVolume!==null&&scalpRelVolume>=1;
+  const scalpCandleBull=!!(scalpLast&&Number(scalpLast.close)>Number(scalpLast.open));
+  const scalpCandleBear=!!(scalpLast&&Number(scalpLast.close)<Number(scalpLast.open));
+  const scalpRecent=scalpCandles.slice(-11,-1);
+  const scalpRecentHigh=scalpRecent.length?Math.max(...scalpRecent.map(x=>Number(x.high)||0)):null;
+  const scalpRecentLow=scalpRecent.length?Math.min(...scalpRecent.map(x=>Number(x.low)||Infinity)):null;
+  const scalpBreakoutUp=scalpRecentHigh!==null&&scalpSpot>scalpRecentHigh&&scalpRelVolume!==null&&scalpRelVolume>=1.2&&scalpCandleBull;
+  const scalpBreakoutDown=scalpRecentLow!==null&&scalpSpot<scalpRecentLow&&scalpRelVolume!==null&&scalpRelVolume>=1.2&&scalpCandleBear;
+  const scalpRsi=Number(analysisIndicators.rsi14);
+  const scalpVwap=Number(analysisIndicators.vwap);
+  const scalpVwapReclaimUp=!!(scalpPrev&&Number(scalpPrev.close)<=scalpVwap&&scalpSpot>scalpVwap&&scalpRsi>50&&scalpCandleBull);
+  const scalpVwapReclaimDown=!!(scalpPrev&&Number(scalpPrev.close)>=scalpVwap&&scalpSpot<scalpVwap&&scalpRsi<50&&scalpCandleBear);
+  const scalpRangeLow=scalpRecentLow>0&&scalpSpot<=scalpRecentLow*1.0025&&scalpRsi<=35&&scalpCandleBull;
+  const scalpRangeHigh=scalpRecentHigh>0&&scalpSpot>=scalpRecentHigh*0.9975&&scalpRsi>=65&&scalpCandleBear;
+  const scalpTrueRanges=scalpCandles.slice(-15).map((x,i,a)=>{const prev=a[i-1];const h=Number(x.high),l=Number(x.low),pc=prev?Number(prev.close):Number(x.close);return Math.max(0,h-l,Math.abs(h-pc),Math.abs(l-pc));}).filter(Number.isFinite);
+  const scalpAtr=scalpTrueRanges.length?scalpTrueRanges.reduce((a,b)=>a+b,0)/scalpTrueRanges.length:null;
+  const scalpBullSetups=[scalpTrendUp?'EMA/VWAP Momentum':null,scalpBreakoutUp?'Volume Breakout':null,scalpVwapReclaimUp?'VWAP Reclaim':null,scalpRangeLow?'Range Reversal':null].filter(Boolean);
+  const scalpBearSetups=[scalpTrendDown?'EMA/VWAP Momentum':null,scalpBreakoutDown?'Volume Breakdown':null,scalpVwapReclaimDown?'VWAP Reclaim':null,scalpRangeHigh?'Range Reversal':null].filter(Boolean);
+  const scalpDirection=scalpBullSetups.length>scalpBearSetups.length?'BULLISH':scalpBearSetups.length>scalpBullSetups.length?'BEARISH':'NEUTRAL';
+  const scalpSelectedStrategy=scalpDirection==='BULLISH'?scalpBullSetups[0]||'No setup':scalpDirection==='BEARISH'?scalpBearSetups[0]||'No setup':'No confirmed setup';
+  const scalpMarketCondition=scalpTrendUp?'Bullish Trend':scalpTrendDown?'Bearish Trend':scalpBreakoutUp?'Bullish Breakout':scalpBreakoutDown?'Bearish Breakout':scalpRangeLow||scalpRangeHigh?'Range Reversal':'Sideways / Unclear';
+  const scalpOiConfirmation=scalpOiReady&&Number(scalpContract?.oi_change)>0;
+  const scalpGreekConfirmation=scalpGreeks&&(scalpDirection==='BULLISH'?Number(scalpContract?.delta)>0.35:scalpDirection==='BEARISH'?Number(scalpContract?.delta)<-0.35:false);
+  const scalpScore=Math.min(100,(scalpDirection==='BULLISH'?scalpBullSetups.length:scalpDirection==='BEARISH'?scalpBearSetups.length:0)*20+(scalpVolumeReady?15:0)+(scalpOiConfirmation?10:0)+(scalpGreekConfirmation?15:0)+(riskScore!==null&&riskScore<35?10:riskScore!==null&&riskScore<65?5:0));
+  const scalpBullScore=scalpDirection==='BULLISH'?scalpScore:0;
+  const scalpBearScore=scalpDirection==='BEARISH'?scalpScore:0;
+  const scalpDataReady=aiReady&&optionChainStatus==='live'&&!!scalpContract&&Number(scalpContract.ltp)>0&&scalpOiReady&&scalpVolumeReady&&scalpGreeks&&Number.isFinite(scalpSpot)&&scalpSpot>0&&riskScore!==null&&riskScore<65&&scalpAtr!==null&&scalpAtr>0;
+  const scalpDesiredType=scalpDirection==='BULLISH'?'CE':scalpDirection==='BEARISH'?'PE':null;
+  const centralScalpContext=centralDecision?.tool_contexts?.smart_scalping;
+  const scalpSignal=centralScalpContext?.status==='ready'&&['BUY CE','BUY PE'].includes(centralScalpContext.signal)?centralScalpContext.signal:'WAIT';
+  const scalpSignalReason=centralScalpContext?.status==='ready'&&scalpSignal!=='WAIT'?'Central Engine confirmed '+scalpSignal+' using the existing adaptive strategy and option inputs.':!scalpDataReady?(riskScore!==null&&riskScore>=65?'Market risk is too high.':'Waiting for valid live candles, selected option, OI, Greeks, volume and ATR data.'):'Waiting for Central Engine confirmation; no independent scalping signal is issued.';
+  const scalpIndexEntry=scalpSpot>0?scalpSpot:null;
+  const scalpIndexStop=scalpSignal==='BUY CE'?scalpSpot-scalpAtr:scalpSignal==='BUY PE'?scalpSpot+scalpAtr:null;
+  const scalpIndexTarget=scalpSignal==='BUY CE'?scalpSpot+scalpAtr*1.5:scalpSignal==='BUY PE'?scalpSpot-scalpAtr*1.5:null;
+  const scalpPremiumEntry=Number(scalpContract?.ltp)>0?Number(scalpContract.ltp):null;
+  const scalpPremiumStop=scalpPremiumEntry!==null&&scalpSignal!=='WAIT'?Math.max(0,scalpPremiumEntry*0.8):null;
+  const scalpPremiumTarget=scalpPremiumEntry!==null&&scalpSignal!=='WAIT'?scalpPremiumEntry*1.3:null;
+  return {scalpLast,scalpPrev,optionTrend,optionTrendStrength,optionBullTrap,optionBearTrap,scalpSpot,scalpRelVolume,scalpTrendUp,scalpTrendDown,scalpOiReady,scalpVolumeReady,scalpCandleBull,scalpCandleBear,scalpRecent,scalpRecentHigh,scalpRecentLow,scalpBreakoutUp,scalpBreakoutDown,scalpRsi,scalpVwap,scalpVwapReclaimUp,scalpVwapReclaimDown,scalpRangeLow,scalpRangeHigh,scalpTrueRanges,scalpAtr,scalpBullSetups,scalpBearSetups,scalpDirection,scalpSelectedStrategy,scalpMarketCondition,scalpOiConfirmation,scalpGreekConfirmation,scalpScore,scalpBullScore,scalpBearScore,scalpDataReady,scalpDesiredType,centralScalpContext,scalpSignal,scalpSignalReason,scalpIndexEntry,scalpIndexStop,scalpIndexTarget,scalpPremiumEntry,scalpPremiumStop,scalpPremiumTarget};
+ },[scalpCandles,analysisIndicators,scalpContract,scalpGreeks,aiReady,optionChainStatus,riskScore,centralDecision,optionBreakout]);
+ const {scalpLast,scalpPrev,optionTrend,optionTrendStrength,optionBullTrap,optionBearTrap,scalpSpot,scalpRelVolume,scalpTrendUp,scalpTrendDown,scalpOiReady,scalpVolumeReady,scalpCandleBull,scalpCandleBear,scalpRecent,scalpRecentHigh,scalpRecentLow,scalpBreakoutUp,scalpBreakoutDown,scalpRsi,scalpVwap,scalpVwapReclaimUp,scalpVwapReclaimDown,scalpRangeLow,scalpRangeHigh,scalpTrueRanges,scalpAtr,scalpBullSetups,scalpBearSetups,scalpDirection,scalpSelectedStrategy,scalpMarketCondition,scalpOiConfirmation,scalpGreekConfirmation,scalpScore,scalpBullScore,scalpBearScore,scalpDataReady,scalpDesiredType,centralScalpContext,scalpSignal,scalpSignalReason,scalpIndexEntry,scalpIndexStop,scalpIndexTarget,scalpPremiumEntry,scalpPremiumStop,scalpPremiumTarget}=scalpDerived;
  const riskCandles=marketAnalysis?.candles||[];
  const currentPrice=Number(riskCandles[riskCandles.length-1]?.close);
  const emaSpread=Number.isFinite(currentPrice)&&currentPrice>0&&Number.isFinite(Number(analysisIndicators.ema20))&&Number.isFinite(Number(analysisIndicators.ema50))?Math.abs(Number(analysisIndicators.ema20)-Number(analysisIndicators.ema50))/currentPrice*100:null;
@@ -739,8 +743,8 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <View style={{flex:1,alignItems:'center'}}><AppText style={{fontSize:12,fontWeight:'900',color:'#F06B72'}}>PUT {scalpChainTab==='LTP'?'LTP':scalpChainTab==='OI'?'OI':'GREEKS'}</AppText></View>
   </View>
   {optionNearby.length?optionNearby.map(strike=>{
-   const ce=optionRows.find(x=>x.strike_price===strike&&x.option_type==='CE');
-   const pe=optionRows.find(x=>x.strike_price===strike&&x.option_type==='PE');
+   const ce=optionContractByKey.get(Number(strike)+':CE');
+   const pe=optionContractByKey.get(Number(strike)+':PE');
    const selected=Number(scalpStrike)===strike;
    const itmCall=Number(optionSpot)>strike, itmPut=Number(optionSpot)<strike, isAtm=strike===optionAtm;
    const main=(row)=>scalpChainTab==='LTP'?optionFmt(row?.ltp,2):scalpChainTab==='OI'?optionFmt(row?.oi):'Δ '+optionFmt(row?.delta,3)+'  Γ '+optionFmt(row?.gamma,4);
@@ -946,7 +950,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  </Card>
  <Card title="CE vs PE OPTION CHAIN" extra={<AppText style={optionStreamStatus==='live'?s.green:s.accent}>{optionStreamStatus==='live'?'LIVE TICKS':optionChainStatus==='live'?'SNAPSHOT • '+optionStreamStatus.toUpperCase():optionStreamStatus.toUpperCase()}</AppText>}>
   <View style={{flexDirection:'row',justifyContent:'space-between',marginBottom:8}}><AppText style={[s.chartCaption,{color:'#20C779',fontWeight:'900'}]}>CALLS (CE)</AppText><AppText style={[s.chartCaption,{color:accent,fontWeight:'900'}]}>STRIKE</AppText><AppText style={[s.chartCaption,{color:'#F06B72',fontWeight:'900'}]}>PUTS (PE)</AppText></View>
-  {optionNearby.length?optionNearby.map((strike,i)=>{const ce=optionRows.find(x=>x.strike_price===strike&&x.option_type==='CE');const pe=optionRows.find(x=>x.strike_price===strike&&x.option_type==='PE');const isAtm=strike===optionAtm;return <View key={strike} style={[s.split,{paddingVertical:11,borderBottomWidth:isAtm?2:1,borderTopWidth:isAtm?2:0,borderColor:isAtm?accent:'#77847725',backgroundColor:isAtm?accent+'24':'transparent'}]}><View style={{flex:1}}><AppText style={{color:'#20C779',fontSize:12,fontWeight:'800'}}>{optionFmt(ce?.ltp,2)}</AppText><AppText style={s.chartCaption}>OI {optionFmt(ce?.oi)} • Δ {optionFmt(ce?.oi_change)}</AppText></View><View style={{flex:1,alignItems:'center'}}><AppText style={[s.value,{color:strike===optionAtm?accent:fg}]}>{optionFmt(strike)}</AppText>{isAtm?<AppText style={{fontSize:9,color:accent,fontWeight:'900'}}>ATM</AppText>:null}</View><View style={{flex:1,alignItems:'flex-end'}}><AppText style={{color:'#F06B72',fontSize:12,fontWeight:'800'}}>{optionFmt(pe?.ltp,2)}</AppText><AppText style={s.chartCaption}>OI {optionFmt(pe?.oi)} • Δ {optionFmt(pe?.oi_change)}</AppText></View></View>}):<AppText style={s.settingDesc}>{optionChainStatus==='error'?'FYERS option chain unavailable. Check authorization/API access.':'Waiting for verified option-chain data.'}</AppText>}
+  {optionNearby.length?optionNearby.map((strike,i)=>{const ce=optionContractByKey.get(Number(strike)+':CE');const pe=optionContractByKey.get(Number(strike)+':PE');const isAtm=strike===optionAtm;return <View key={strike} style={[s.split,{paddingVertical:11,borderBottomWidth:isAtm?2:1,borderTopWidth:isAtm?2:0,borderColor:isAtm?accent:'#77847725',backgroundColor:isAtm?accent+'24':'transparent'}]}><View style={{flex:1}}><AppText style={{color:'#20C779',fontSize:12,fontWeight:'800'}}>{optionFmt(ce?.ltp,2)}</AppText><AppText style={s.chartCaption}>OI {optionFmt(ce?.oi)} • Δ {optionFmt(ce?.oi_change)}</AppText></View><View style={{flex:1,alignItems:'center'}}><AppText style={[s.value,{color:strike===optionAtm?accent:fg}]}>{optionFmt(strike)}</AppText>{isAtm?<AppText style={{fontSize:9,color:accent,fontWeight:'900'}}>ATM</AppText>:null}</View><View style={{flex:1,alignItems:'flex-end'}}><AppText style={{color:'#F06B72',fontSize:12,fontWeight:'800'}}>{optionFmt(pe?.ltp,2)}</AppText><AppText style={s.chartCaption}>OI {optionFmt(pe?.oi)} • Δ {optionFmt(pe?.oi_change)}</AppText></View></View>}):<AppText style={s.settingDesc}>{optionChainStatus==='error'?'FYERS option chain unavailable. Check authorization/API access.':'Waiting for verified option-chain data.'}</AppText>}
   <Row label="Call OI" value={optionFmt(optionSummary.call_oi)}/>
   <Row label="Put OI" value={optionFmt(optionSummary.put_oi)}/>
   <Row label="Call volume" value={optionFmt(optionSummary.total_call_volume)}/>
