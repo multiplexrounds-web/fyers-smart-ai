@@ -1,0 +1,23 @@
+name: Smart AI decision tests
+
+on:
+  pull_request:
+    paths:
+      - "backend/technical_greeks_decision.py"
+      - "backend/decision_engine.py"
+      - "tests/**"
+      - ".github/workflows/smart-ai-decision-tests.yml"
+  push:
+    branches:
+      - "feature/vgrow-smart-decision-greeks"
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run decision unit tests
+        run: python -m unittest discover -s tests -v
