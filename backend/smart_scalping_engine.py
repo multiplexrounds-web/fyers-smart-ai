@@ -394,11 +394,30 @@ def _best_pick_for_side(rows, spot, option_type):
     checked = 0
     required = ("strike_price", "ltp", "oi", "volume")
     optional = ("oi_change", "iv", "delta", "gamma", "theta", "vega")
+    aliases = {
+        "strike_price": ("strike_price", "strikePrice"),
+        "ltp": ("ltp", "last_price", "lp"),
+        "oi": ("oi", "open_interest", "openInterest"),
+        "volume": ("volume", "vol_traded_today", "volTradedToday"),
+        "oi_change": ("oi_change", "change_in_oi", "oich"),
+        "iv": ("iv", "implied_volatility"),
+        "delta": ("delta", "delta_value"),
+        "gamma": ("gamma", "gamma_value"),
+        "theta": ("theta", "theta_value"),
+        "vega": ("vega", "vega_value"),
+    }
     for row in rows:
-        if not isinstance(row, dict) or str(row.get("option_type") or "").upper() != option_type:
+        if not isinstance(row, dict):
+            continue
+        side = str(row.get("option_type") or row.get("optionType") or "").strip().upper()
+        if side != option_type:
             continue
         checked += 1
-        values = {key: _number(row.get(key)) for key in required + optional}
+        values = {
+            key: next((_number(row.get(alias)) for alias in aliases[key]
+                       if row.get(alias) is not None and _number(row.get(alias)) is not None), None)
+            for key in required + optional
+        }
         missing_core.update(key for key in required if values[key] is None)
         if any(values[key] is None for key in required):
             continue
