@@ -10,6 +10,7 @@ on:
       - feature/vgrow-safe-ai-integration-batch
       - feature/fix-next-candle-probability-route
       - feature/fix-next-candle-neutral-scoring
+      - fix/smart-scalping-snapshot-diagnostics
 
 jobs:
   build:
