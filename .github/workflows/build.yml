@@ -8,6 +8,7 @@ on:
       - feature/live-option-chain-independent-stream
       - feature/standalone-option-chain-service
       - feature/vgrow-safe-ai-integration-batch
+      - feature/fix-next-candle-probability-route
 
 jobs:
   build:
