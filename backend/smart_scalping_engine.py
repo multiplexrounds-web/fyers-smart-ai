@@ -151,6 +151,8 @@ def _entry_triggers(candles, direction, vwap):
                 and previous_rsi >= 48 > current_rsi and close < open_price):
             triggers.append("B_VWAP_REJECTION")
 
+    # Reuse one volume-ratio calculation for both micro-range checks and output.
+    ratio = _volume_ratio(candles, 20)
     # Micro range is formed by the previous 3 or 4 completed 1-minute candles.
     for count in (3, 4):
         if len(candles) < count + 1:
@@ -158,7 +160,6 @@ def _entry_triggers(candles, direction, vwap):
         range_high = max(highs[-count - 1:-1])
         range_low = min(lows[-count - 1:-1])
         width = range_high - range_low
-        ratio = _volume_ratio(candles, 20)
         if width <= 12.0 and ratio is not None and ratio >= 1.2:
             if direction == "BULLISH" and close > range_high:
                 triggers.append("C_MICRO_BREAKOUT")
@@ -167,7 +168,6 @@ def _entry_triggers(candles, direction, vwap):
                 triggers.append("C_MICRO_BREAKDOWN")
                 break
 
-    ratio = _volume_ratio(candles, 20)
     wick = _wick_ratio(last, direction)
     details = {
         "ema9": round(current_ema9, 2),
