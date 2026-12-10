@@ -12,6 +12,7 @@ on:
       - feature/fix-next-candle-neutral-scoring
       - fix/smart-scalping-snapshot-diagnostics
       - fix/vgrow-performance-navigation-controls
+      - fix/vgrow-index-processing-kill-switch
 
 jobs:
   build:
