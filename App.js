@@ -36,7 +36,7 @@ async function notifyOnStateChange(type,state,title,body,notifyWait=false){
  if(state==='WAIT'&&!notifyWait)return false;
  return sendMarketAlert(type,title,body,type+':'+state+':'+Date.now());
 }
-async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStrike,selectedType){
+async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStrike,selectedType,centralDecision){
  if(analysis?.status!=='live'||analysis?.ai_analysis?.status!=='live')return;
  const ai=analysis.ai_analysis||{},candles=Array.isArray(analysis.candles)?analysis.candles:[];
  const last=candles[candles.length-1],prev=candles[candles.length-2];
@@ -58,8 +58,7 @@ async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStr
  const atmCall=rows.find(row=>Number(row.strike_price)===Number(atmStrike)&&row.option_type==='CE');
  const atmPut=rows.find(row=>Number(row.strike_price)===Number(atmStrike)&&row.option_type==='PE');
  const optionConfirmationReady=!!(chainLive&&Number(optionChain?.summary?.call_oi)>0&&Number(optionChain?.summary?.put_oi)>0);
- let decisionPayload=null;
- try{const decisionResponse=await fetch('https://fyers-smart-ai-1.onrender.com/decision/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({indicators:analysis?.shared_indicators||ind,market_bias:ai.market_bias,risk_score:risk,option_pcr:chainLive&&valid(pcr)?pcr:null,data_validation:analysis?.data_validation||null,tool_inputs:{market_direction:ai.direction,breakout_status:ai.breakout_status,last_close:price,breakout_candles:analysis?.candles||[],option_chain_rows:rows,support:ind.support,resistance:ind.resistance,sentiment_ready:usable.length>0,sentiment_label:sentimentLabel,sentiment_up:sentimentUp,sentiment_down:sentimentDown,option_chain_confirmation:{ready:optionConfirmationReady,call_oi:optionChain?.summary?.call_oi??null,put_oi:optionChain?.summary?.put_oi??null,atm_call_iv:atmCall?.iv??null,atm_put_iv:atmPut?.iv??null}}})});if(decisionResponse.ok)decisionPayload=await decisionResponse.json();}catch(e){}
+ const decisionPayload=centralDecision&&typeof centralDecision==='object'?centralDecision:null;
  const contexts=decisionPayload?.tool_contexts||{};
  const tradeReady=chainLive&&valid(pcr)&&valid(risk)&&risk<65&&decisionPayload?.status==='ready';
  const trade=tradeReady?decisionPayload.smart_trade_signal:'WAIT';
@@ -94,13 +93,7 @@ async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStr
   const bull=(trendUp?25:0)+(priceUp?15:0)+(oiReady&&Number(contract.oi_change)>0&&selectedType==='CE'?20:0)+(greeksReady&&Number(contract.delta)>0.35?15:0)+(volumeReady?15:0)+(risk<35?10:risk<65?5:0);
   const bear=(trendDown?25:0)+(priceDown?15:0)+(oiReady&&Number(contract.oi_change)>0&&selectedType==='PE'?20:0)+(greeksReady&&Number(contract.delta)<-0.35?15:0)+(volumeReady?15:0)+(risk<35?10:risk<65?5:0);
   const scalpReady=ai.status==='live'&&valid(risk)&&risk<65&&oiReady&&greeksReady&&volumeReady&&decisionPayload?.status==='ready';
-  let scalpDecision=decisionPayload;
-  if(scalpReady){
-   try{
-    const scalpResponse=await fetch('https://fyers-smart-ai-1.onrender.com/decision/context',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({indicators:analysis?.shared_indicators||ind,market_bias:ai.market_bias,risk_score:risk,option_pcr:chainLive&&valid(pcr)?pcr:null,data_validation:analysis?.data_validation||null,tool_inputs:{market_direction:ai.direction,breakout_status:breakout,last_close:price,breakout_candles:analysis?.candles||[],option_chain_rows:rows,support:ind.support,resistance:ind.resistance,sentiment_ready:usable.length>0,sentiment_label:sentimentLabel,sentiment_up:sentimentUp,sentiment_down:sentimentDown,scalp_data_ready:true,scalp_type:selectedType,scalp_bull_score:bull,scalp_bear_score:bear,option_chain_confirmation:{ready:optionConfirmationReady,call_oi:optionChain?.summary?.call_oi??null,put_oi:optionChain?.summary?.put_oi??null,atm_call_iv:atmCall?.iv??null,atm_put_iv:atmPut?.iv??null}}})});
-    if(scalpResponse.ok)scalpDecision=await scalpResponse.json();
-   }catch(e){}
-  }
+  const scalpDecision=decisionPayload;
   const centralScalp=scalpDecision?.tool_contexts?.smart_scalping;
   const scalp=centralScalp?.status==='ready'?centralScalp.signal:'WAIT';
   if(scalpReady)await notifyOnStateChange('scalping',scalp,'AI Smart Scalping',scalp+' • '+selectedStrike+' '+selectedType+' • Score '+(selectedType==='CE'?bull:bear)+'/100',false);
@@ -378,7 +371,7 @@ export default function App(){
   };
   const openFyersAuthorization=async(service)=>{const url=service==='main'?'https://fyers-smart-ai-1.onrender.com/fyers/login':'https://vgrow-option-chain.onrender.com/fyers/login';setAuthOpening(previous=>({...previous,[service]:true}));try{await Linking.openURL(url);}catch(e){Alert.alert('Unable to open authorization','Please check that a browser is available, then open '+url);}finally{setAuthOpening(previous=>({...previous,[service]:false}));}};
  useEffect(()=>{if(appIsActive&&page==='settings')refreshFyersAuthorization();},[appIsActive,page]);
- useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady)return;const quotes={status:quoteStatus,quotes:Object.values(marketQuotes||{})};processMarketAlerts(selectedIndex,marketAnalysis,quotes,optionChain,scalpStrike,scalpType).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,analysisSymbol,selectedIndex,marketAnalysis,quoteStatus,marketQuotes,optionChain,scalpStrike,scalpType]);
+ useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady)return;const quotes={status:quoteStatus,quotes:Object.values(marketQuotes||{})};processMarketAlerts(selectedIndex,marketAnalysis,quotes,optionChain,scalpStrike,scalpType,centralDecision).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,analysisSymbol,selectedIndex,marketAnalysis,quoteStatus,marketQuotes,optionChain,scalpStrike,scalpType,centralDecision]);
  useEffect(()=>{const id=setInterval(()=>setTime(new Date()),60000);return()=>clearInterval(id)},[]);
  useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_ai_performance_records_v1');if(active&&saved){const parsed=JSON.parse(saved);if(Array.isArray(parsed))setPerformanceRecords(parsed);}}catch(e){}finally{if(active)setPerformanceLoaded(true);}})();return()=>{active=false}},[]);
  useEffect(()=>{if(!performanceLoaded)return;SecureStore.setItemAsync('vgrow_ai_performance_records_v1',JSON.stringify(performanceRecords)).catch(()=>{});},[performanceRecords,performanceLoaded]);
