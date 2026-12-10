@@ -75,6 +75,31 @@ def _volume_ratio(candles, lookback=20):
     return current / average if average > 0 else None
 
 
+def _session_vwap(candles):
+    """Calculate only the session VWAP needed by the 3m trend filter."""
+    if not isinstance(candles, list) or len(candles) < 55:
+        return None
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    latest_date = datetime.fromtimestamp(
+        int(candles[-1]["time"]), ZoneInfo("Asia/Kolkata")
+    ).date()
+    session = [
+        candle for candle in candles
+        if datetime.fromtimestamp(
+            int(candle["time"]), ZoneInfo("Asia/Kolkata")
+        ).date() == latest_date
+    ]
+    total_volume = sum(float(candle["volume"]) for candle in session)
+    if total_volume <= 0:
+        return None
+    return sum(
+        ((float(candle["high"]) + float(candle["low"]) + float(candle["close"])) / 3.0)
+        * float(candle["volume"])
+        for candle in session
+    ) / total_volume
+
+
 def _wick_ratio(candle, direction):
     high = _number(candle.get("high"))
     low = _number(candle.get("low"))
@@ -93,8 +118,9 @@ def _trend_3m(candles):
         return "PENDING", {}
     ema9 = _ema_series(closes, 9)
     ema21 = _ema_series(closes, 21)
-    indicators = calculate_indicators(candles)
-    vwap = _number(indicators.get("vwap"))
+    # The 3m filter consumes only VWAP; avoid calculating the full indicator
+    # suite (EMA, MACD, RSI, Supertrend, support/resistance) a second time here.
+    vwap = _number(_session_vwap(candles))
     close = closes[-1]
     if not ema9 or not ema21 or vwap is None:
         return "PENDING", {}
