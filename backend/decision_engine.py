@@ -133,30 +133,15 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     elif breakout == "BREAKDOWN":
         bearish_confirmations += 1
 
-    bullish_pcr = valid_pcr and pcr >= 1.1
-    bearish_pcr = valid_pcr and pcr <= 0.9
-    trade = "WAIT"
-    trade_reason = "Waiting for at least two aligned directional confirmations."
-    if not ready or risk >= 65:
-        trade_reason = "Risk is unavailable or too high; no trade signal."
-    elif not valid_pcr:
-        trade_reason = "Valid option-chain PCR is unavailable."
-    elif not oi_ready:
-        trade_reason = "Call/Put open-interest totals are unavailable."
-    elif 0.9 < pcr < 1.1:
-        trade_reason = "PCR is neutral; directional option-chain confirmation is insufficient."
-    elif bullish_confirmations >= 2 and bearish_confirmations == 0 and bullish_pcr:
-        trade = "BUY CE"
-        trade_reason = "Bullish direction and technical confirmations align with bullish PCR."
-    elif bearish_confirmations >= 2 and bullish_confirmations == 0 and bearish_pcr:
-        trade = "BUY PE"
-        trade_reason = "Bearish direction and technical confirmations align with bearish PCR."
-    elif bullish_confirmations and bearish_confirmations:
-        trade_reason = "Directional signals conflict; WAIT until they align."
-    elif bullish_confirmations >= 2 and not bullish_pcr:
-        trade_reason = "Bullish price signals are not confirmed by bullish PCR."
-    elif bearish_confirmations >= 2 and not bearish_pcr:
-        trade_reason = "Bearish price signals are not confirmed by bearish PCR."
+    # New Smart AI Engine Decision: technical + option Greeks evaluator.
+    from backend.technical_greeks_decision import evaluate_technical_greeks
+    technical_greeks = evaluate_technical_greeks(indicators, tools)
+    trade = technical_greeks.get("signal", "WAIT")
+    trade_reason = technical_greeks.get("reason") or (
+        technical_greeks.get("ce", {}).get("explanation")
+        if trade == "BUY CE" else technical_greeks.get("pe", {}).get("explanation")
+        if trade == "BUY PE" else "Waiting for verified 1m entry and 3m trend inputs."
+    )
 
     support = _number(tools.get("support", indicators.get("support")))
     resistance = _number(tools.get("resistance", indicators.get("resistance")))
@@ -219,6 +204,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
         "option_pcr": pcr if valid_pcr else None,
         "smart_trade_signal": trade,
         "smart_trade_reason": trade_reason,
+        "technical_greeks_decision": technical_greeks,
         "direction_signal": direction_signal,
         "bullish_confirmations": bullish_confirmations,
         "bearish_confirmations": bearish_confirmations,
