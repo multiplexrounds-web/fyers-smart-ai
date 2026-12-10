@@ -100,6 +100,22 @@ class SmartScalpingSafetyTests(unittest.TestCase):
         self.assertIn("delta", result["greeks_diagnostic"]["missing_fields"])
         self.assertFalse(result["order_execution"])
 
+    def test_both_ce_and_pe_best_picks_are_returned_independently(self):
+        result = build_smart_scalping_decision(valid_payload())
+        self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["PE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["CE"]["contract"]["option_type"], "CE")
+        self.assertEqual(result["best_picks"]["PE"]["contract"]["option_type"], "PE")
+        self.assertFalse(result["order_execution"])
+
+    def test_missing_greeks_blocks_only_that_side_best_pick(self):
+        payload = valid_payload()
+        payload["option_chain"]["options_chain"][1].pop("vega")
+        result = build_smart_scalping_decision(payload)
+        self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["PE"]["status"], "pending")
+        self.assertIn("vega", result["best_picks"]["PE"]["reason"])
+
     def test_high_risk_blocks_synthetic_setup(self):
         payload = valid_payload()
         payload["risk_score"] = 70
