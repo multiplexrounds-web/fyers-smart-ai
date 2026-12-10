@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/vgrow-safe-ai-integration-batch
+      - fix/vgrow-performance-navigation-controls
   workflow_dispatch:
 
 permissions:
