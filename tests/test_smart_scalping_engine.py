@@ -108,13 +108,25 @@ class SmartScalpingSafetyTests(unittest.TestCase):
         self.assertEqual(result["best_picks"]["PE"]["contract"]["option_type"], "PE")
         self.assertFalse(result["order_execution"])
 
-    def test_missing_greeks_blocks_only_that_side_best_pick(self):
+    def test_missing_greeks_do_not_hide_either_side_best_pick(self):
         payload = valid_payload()
+        payload["option_chain"]["options_chain"][0].pop("gamma")
         payload["option_chain"]["options_chain"][1].pop("vega")
         result = build_smart_scalping_decision(payload)
         self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
-        self.assertEqual(result["best_picks"]["PE"]["status"], "pending")
-        self.assertIn("vega", result["best_picks"]["PE"]["reason"])
+        self.assertEqual(result["best_picks"]["PE"]["status"], "ready")
+        self.assertIsNone(result["best_picks"]["CE"]["contract"]["gamma"])
+        self.assertIsNone(result["best_picks"]["PE"]["contract"]["vega"])
+        self.assertIn("gamma", result["best_picks"]["CE"]["missing_greeks"])
+        self.assertIn("vega", result["best_picks"]["PE"]["missing_greeks"])
+
+    def test_best_pick_does_not_require_positive_oi_change(self):
+        payload = valid_payload()
+        payload["option_chain"]["options_chain"][0]["oi_change"] = 0
+        payload["option_chain"]["options_chain"][1]["oi_change"] = -10
+        result = build_smart_scalping_decision(payload)
+        self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["PE"]["status"], "ready")
 
     def test_high_risk_blocks_synthetic_setup(self):
         payload = valid_payload()
