@@ -48,6 +48,7 @@ class FyersStreamHub:
             self.starting = True
 
         def run():
+            socket_ref = {}
             try:
                 from fyers_apiv3.FyersWebsocket import data_ws
 
@@ -61,21 +62,36 @@ class FyersStreamHub:
                             if isinstance(item, dict) and item.get("symbol"):
                                 self.publish_from_thread({"type": "tick", "data": item})
                     except Exception:
+                        logger.exception("FYERS WebSocket message handling failed")
                         self.publish_from_thread({"type": "status", "status": "message_error"})
 
                 def on_connect():
-                    self.publish_from_thread({"type": "status", "status": "connected"})
-                    self.socket.subscribe(symbols=SYMBOLS, data_type="SymbolUpdate")
-                    self.socket.keep_running()
+                    # Use the socket captured by this connection, not the mutable
+                    # hub reference: the hub reference may be cleared during shutdown.
+                    current_socket = socket_ref.get("socket")
+                    subscribe = getattr(current_socket, "subscribe", None)
+                    if not callable(subscribe):
+                        logger.warning("FYERS WebSocket connected callback has no active subscribe method")
+                        self.publish_from_thread({"type": "status", "status": "stream_error"})
+                        return
+
+                    try:
+                        self.publish_from_thread({"type": "status", "status": "connected"})
+                        subscribe(symbols=SYMBOLS, data_type="SymbolUpdate")
+                        current_socket.keep_running()
+                    except Exception:
+                        logger.exception("FYERS WebSocket subscribe/keep_running failed")
+                        self.publish_from_thread({"type": "status", "status": "stream_error"})
 
                 def on_close(message):
+                    logger.warning("FYERS WebSocket closed: %r", message)
                     self.publish_from_thread({"type": "status", "status": "disconnected"})
 
                 def on_error(message):
                     logger.error("FYERS WebSocket error: %r", message)
                     self.publish_from_thread({"type": "status", "status": "stream_error"})
 
-                self.socket = data_ws.FyersDataSocket(
+                socket = data_ws.FyersDataSocket(
                     access_token=f"{app_id}:{access_token}",
                     log_path="",
                     litemode=False,
@@ -86,8 +102,12 @@ class FyersStreamHub:
                     on_error=on_error,
                     on_message=on_message,
                 )
-                self.socket.connect()
+                socket_ref["socket"] = socket
+                with self.lock:
+                    self.socket = socket
+                socket.connect()
             except Exception:
+                logger.exception("FYERS market stream startup failed")
                 self.publish_from_thread({"type": "status", "status": "unavailable"})
             finally:
                 with self.lock:
