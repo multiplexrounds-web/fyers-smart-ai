@@ -1,0 +1,32 @@
+name: FYERS Stream Regression Tests
+
+on:
+  push:
+    branches:
+      - fix/fyers-stream-subscribe-guard-2026-12-11
+    paths:
+      - "backend/fyers_stream.py"
+      - "backend/tests/test_fyers_stream.py"
+      - ".github/workflows/fyers-stream-regression.yml"
+  workflow_dispatch:
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependency
+        run: python -m pip install --upgrade pip fastapi
+
+      - name: Compile Python files
+        run: python -m py_compile backend/fyers_stream.py backend/tests/test_fyers_stream.py
+
+      - name: Run FYERS stream regression tests
+        run: python -m unittest -v backend.tests.test_fyers_stream
