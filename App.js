@@ -341,6 +341,9 @@ export default function App(){
  const centralSupport=centralDecision?.tool_contexts?.support_resistance?.support??analysisIndicators.support;
  const centralResistance=centralDecision?.tool_contexts?.support_resistance?.resistance??analysisIndicators.resistance;
  const centralRiskScore=centralDecision?.tool_contexts?.risk_meter?.score??riskScore;
+  const centralBreakoutRadar=centralDecision?.tool_contexts?.breakout_radar||null;
+  const radarSignals=centralBreakoutRadar?.signals||[];
+  const radarActiveSignal=centralBreakoutRadar?.active_signal||null;
   const centralLiquidity=centralDecision?.tool_contexts?.liquidity||null;
   const liquidityStrength=Number.isFinite(Number(centralLiquidity?.strength))?Number(centralLiquidity.strength):null;
   const liquidityAngle=liquidityStrength===null?0:(liquidityStrength*180/100)-90;
@@ -708,6 +711,45 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <AppText style={[s.settingDesc,{marginTop:8}]}>Results are calculated by SCandle Engine from supplied 5M OHLCV history using candle body/wicks, EMA/VWAP trend, RVOL, RSI and ADX. No separate feed or WebSocket is used.</AppText>
   </Card>
   <Card title={t.sentiment}><View style={s.split}><AppText style={s.rowLabel}>MARKET SENTIMENT</AppText><AppText style={[s.value,{color:centralSentimentLabel==='BULLISH'?green:centralSentimentLabel==='BEARISH'?'#F06B72':accent}]}>{centralSentimentLabel}</AppText></View><View style={{flexDirection:'row',height:9,borderRadius:8,overflow:'hidden',marginTop:9}}><View style={{width:sentimentBull+'%',backgroundColor:green}}/><View style={{flex:1,backgroundColor:'#F06B72'}}/></View><View style={s.split}><AppText style={s.settingDesc}>Bullish {sentimentReady?sentimentBull+'%':'--'}</AppText><AppText style={s.settingDesc}>Bearish {sentimentReady?sentimentBear+'%':'--'}</AppText></View><AppText style={s.settingDesc}>{sentimentReady?breadthQuotes.length+' live indices • based on FYERS price change':'Waiting for verified live index quotes.'}</AppText></Card>
+ <Card title="AI BREAKOUT RADAR" extra={<AppText style={centralBreakoutRadar?.status==='active'?s.green:s.accent}>{centralDecision?.status==='ready'?'● LIVE':'● SCANNING'}</AppText>}>
+  <AppText style={[s.settingDesc,{marginBottom:4}]}>Radar Scan • {selectedIndex} • {analysisResolution==='5'?'5m':analysisResolution+'m'} Interval</AppText>
+  <View style={{alignItems:'center',justifyContent:'center',paddingVertical:4}}>
+   <Svg width="100%" height={292} viewBox="0 0 320 292">
+    <Circle cx="160" cy="146" r="112" stroke={accent+'88'} strokeWidth="2" fill={accent+'08'}/>
+    <Circle cx="160" cy="146" r="84" stroke={accent+'70'} strokeWidth="1.5" fill="none"/>
+    <Circle cx="160" cy="146" r="56" stroke={accent+'65'} strokeWidth="1.5" fill="none"/>
+    <Circle cx="160" cy="146" r="28" stroke={accent+'55'} strokeWidth="1.5" fill="none"/>
+    <Line x1="48" y1="146" x2="272" y2="146" stroke={accent+'70'} strokeWidth="1.2"/>
+    <Line x1="160" y1="34" x2="160" y2="258" stroke={accent+'70'} strokeWidth="1.2"/>
+    <Line x1="160" y1="146" x2={radarActiveSignal==='REAL BREAKOUT'?160-78:radarActiveSignal==='BULL TRAP'?160+78:radarActiveSignal==='FAKE BREAKOUT'?160-78:radarActiveSignal==='BEARISH TRAP'?160+78:160} y2={radarActiveSignal==='REAL BREAKOUT'?146-78:radarActiveSignal==='BULL TRAP'?146-78:radarActiveSignal==='FAKE BREAKOUT'?146+78:radarActiveSignal==='BEARISH TRAP'?146+78:146} stroke={radarActiveSignal?'#21B987':accent} strokeWidth="3" opacity={radarActiveSignal?0.9:0.25}/>
+    {#each [{key:'REAL BREAKOUT',x:160-78,y:146-78,color:'#20B879',fallback:72},{key:'BULL TRAP',x:160+78,y:146-78,color:'#E34D55',fallback:72},{key:'FAKE BREAKOUT',x:160-78,y:146+78,color:'#E5A51A',fallback:72},{key:'BEARISH TRAP',x:160+78,y:146+78,color:'#22B8CF',fallback:72}] as point}
+     <></>
+    {/each}
+    <Circle cx={radarSignals[0]?.confidence===null||radarSignals[0]?.confidence===undefined?88:160-((100-Math.max(0,Math.min(100,radarSignals[0].confidence)))*0.78+20)*0.707} cy={radarSignals[0]?.confidence===null||radarSignals[0]?.confidence===undefined?74:146-((100-Math.max(0,Math.min(100,radarSignals[0].confidence)))*0.78+20)*0.707} r={radarSignals[0]?.active?15:8} fill="#20B879" opacity="0.95"/>
+    {#if radarSignals[0]?.active}<Circle cx={160-((100-radarSignals[0].confidence)*0.78+20)*0.707} cy={146-((100-radarSignals[0].confidence)*0.78+20)*0.707} r="23" stroke="#20B879" strokeWidth="3" fill="none"/>{/if}
+    <Circle cx={radarSignals[1]?.confidence===null||radarSignals[1]?.confidence===undefined?108:160-((100-Math.max(0,Math.min(100,radarSignals[1].confidence)))*0.78+20)*0.707} cy={radarSignals[1]?.confidence===null||radarSignals[1]?.confidence===undefined?218:146+((100-Math.max(0,Math.min(100,radarSignals[1].confidence)))*0.78+20)*0.707} r={radarSignals[1]?.active?15:8} fill="#E5A51A"/>
+    {#if radarSignals[1]?.active}<Circle cx={160-((100-radarSignals[1].confidence)*0.78+20)*0.707} cy={146+((100-radarSignals[1].confidence)*0.78+20)*0.707} r="23" stroke="#E5A51A" strokeWidth="3" fill="none"/>{/if}
+    <Circle cx={radarSignals[2]?.confidence===null||radarSignals[2]?.confidence===undefined?232:160+((100-Math.max(0,Math.min(100,radarSignals[2].confidence)))*0.78+20)*0.707} cy={radarSignals[2]?.confidence===null||radarSignals[2]?.confidence===undefined?74:146-((100-Math.max(0,Math.min(100,radarSignals[2].confidence)))*0.78+20)*0.707} r={radarSignals[2]?.active?15:8} fill="#E34D55"/>
+    {#if radarSignals[2]?.active}<Circle cx={160+((100-radarSignals[2].confidence)*0.78+20)*0.707} cy={146-((100-radarSignals[2].confidence)*0.78+20)*0.707} r="23" stroke="#E34D55" strokeWidth="3" fill="none"/>{/if}
+    <Circle cx={radarSignals[3]?.confidence===null||radarSignals[3]?.confidence===undefined?232:160+((100-Math.max(0,Math.min(100,radarSignals[3].confidence)))*0.78+20)*0.707} cy={radarSignals[3]?.confidence===null||radarSignals[3]?.confidence===undefined?218:146+((100-Math.max(0,Math.min(100,radarSignals[3].confidence)))*0.78+20)*0.707} r={radarSignals[3]?.active?15:8} fill="#22B8CF"/>
+    {#if radarSignals[3]?.active}<Circle cx={160+((100-radarSignals[3].confidence)*0.78+20)*0.707} cy={146+((100-radarSignals[3].confidence)*0.78+20)*0.707} r="23" stroke="#22B8CF" strokeWidth="3" fill="none"/>{/if}
+    <SvgText x="160" y="18" fill={muted} fontSize="10" textAnchor="middle">0</SvgText><SvgText x="285" y="150" fill={muted} fontSize="10" textAnchor="middle">90</SvgText><SvgText x="160" y="282" fill={muted} fontSize="10" textAnchor="middle">180</SvgText><SvgText x="34" y="150" fill={muted} fontSize="10" textAnchor="middle">270</SvgText>
+    <SvgText x="8" y="48" fill="#20B879" fontSize="10" fontWeight="bold">REAL BREAKOUT</SvgText>
+    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{radarSignals[0]?.confidence==null?'SCANNING':radarSignals[0].confidence+'%'}</SvgText>
+    <SvgText x="211" y="48" fill="#E34D55" fontSize="10" fontWeight="bold">BULL TRAP</SvgText>
+    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{radarSignals[2]?.confidence==null?'SCANNING':radarSignals[2].confidence+'%'}</SvgText>
+    <SvgText x="8" y="235" fill="#E5A51A" fontSize="10" fontWeight="bold">FAKE BREAKOUT</SvgText>
+    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{radarSignals[1]?.confidence==null?'SCANNING':radarSignals[1].confidence+'% RISK'}</SvgText>
+    <SvgText x="211" y="235" fill="#22B8CF" fontSize="10" fontWeight="bold">BEARISH TRAP</SvgText>
+    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{radarSignals[3]?.confidence==null?'SCANNING':radarSignals[3].confidence+'%'}</SvgText>
+   </Svg>
+  </View>
+  <View style={{borderTopWidth:1,borderTopColor:accent+'35',paddingTop:10,marginTop:2}}>
+   <Row label="Radar status" value={centralBreakoutRadar?.status==='active'?'ACTIVE SIGNAL':centralBreakoutRadar?.status==='scanning'?'SCANNING':'DATA PENDING'}/>
+   <Row label="Active signal" value={radarActiveSignal||'None • Standby'}/>
+   <Row label="Resistance / Support" value={centralBreakoutRadar?.resistance!=null&&centralBreakoutRadar?.support!=null?Number(centralBreakoutRadar.resistance).toFixed(2)+' / '+Number(centralBreakoutRadar.support).toFixed(2):'--'}/>
+  </View>
+ </Card>
  <Card title="SMART AI TRADE DECISION" extra={<AppText style={tradeDecisionReady?s.green:s.accent}>{tradeDecisionReady?'AI + OPTION CHAIN':'DATA PENDING'}</AppText>}><AppText style={{fontSize:26,fontWeight:"900",color:homeTradeDecision==='BUY CE'?green:homeTradeDecision==='BUY PE'?'#F06B72':accent,textAlign:"center",padding:8}}>{homeTradeDecision}</AppText><AppText style={s.settingDesc}>{homeTradeReason} Read-only signal; no orders are placed.</AppText><Row label="Market bias" value={aiReady?aiValue(aiAnalysis.market_bias):'--'}/><Row label="Direction" value={aiReady?aiValue(aiAnalysis.direction):'--'}/><Row label="Option-chain PCR" value={livePcr===null?'--':livePcr.toFixed(3)}/><Row label="Breakout / breakdown" value={aiReady?aiValue(centralBreakoutStatus):'--'}/><Row label="Support / resistance" value={aiReady?showMetric(centralSupport)+' / '+showMetric(centralResistance):'--'}/><Row label="AI confidence (heuristic)" value={aiReady?aiValue(aiAnalysis.confidence)+'%':'--'}/><Row label="Risk" value={riskScore===null?'--':aiValue(aiAnalysis.risk_level)}/></Card><Card title="AI ANALYSIS" extra={<AppText style={aiReady?s.green:s.accent}>{aiReady?'FYERS LIVE':'DATA PENDING'}</AppText>}><Row label="Market direction" value={aiReady?aiValue(aiAnalysis.direction):'--'}/><Row label="Next candle UP probability" value={aiReady?aiValue(aiAnalysis.next_candle_up_probability)+'%':'--'}/><Row label="Next candle DOWN probability" value={aiReady?aiValue(aiAnalysis.next_candle_down_probability)+'%':'--'}/><Row label="AI confidence" value={aiReady?aiValue(aiAnalysis.confidence)+'%':'--'}/><View style={s.split}><AppText style={s.rowLabel}>RISK METER</AppText><AppText style={s.accent}>{riskScore===null?'WAITING FOR DATA':riskLevel+' • '+Math.round(riskScore)+'/100'}</AppText></View><View style={s.barTrack}><View style={[s.barFill,{width:riskScore===null?'0%':riskScore+'%'}]}/></View></Card>
  <Card title={t.indicators}><View style={s.marketGrid}>{[{name:'RSI',value:showMetric(analysisIndicators.rsi14)},{name:'MACD',value:showMetric(analysisIndicators.macd,4)},{name:'VWAP',value:showMetric(analysisIndicators.vwap)},{name:'EMA 20 / 50',value:showMetric(analysisIndicators.ema20)+' / '+showMetric(analysisIndicators.ema50)},{name:'SUPERTREND',value:showMetric(analysisIndicators.supertrend)},{name:'VOLUME',value:showMetric(analysisIndicators.volume,0)}].map(x=><View key={x.name} style={{width:'48%',paddingVertical:9}}><View style={{flexDirection:"row",alignItems:"center"}}><AppText style={s.rowLabel}>{x.name}</AppText><InfoButton label={x.name}/></View><AppText style={[s.value,{marginTop:5}]}>{x.value}</AppText></View>)}</View></Card>
 
