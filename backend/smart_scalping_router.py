@@ -13,9 +13,3 @@ def smart_scalping_decision(payload: dict = Body(...)):
     result["order_execution"] = False
     return result
 
-
-@router.post("/scandle-engine/decision")
-def scandle_engine_decision(payload: dict = Body(...)):
-    """Delegate SCandle calculations to Central AI Engine over supplied snapshots only."""
-    from backend.decision_engine import build_scandle_decision
-    return build_scandle_decision(payload)
