@@ -13,7 +13,7 @@ async function ensureNotificationChannels(){for(const channel of Object.values(N
 
 const MAIN_SWIPE_PAGES=['home','chart','ai','watchlist','settings'];
 const HOME_MARKET_INDICES=['NIFTY 50','BANK NIFTY','FINNIFTY','SENSEX'];
-const HOME_EXPLORE_ITEMS=[{id:'chart',name:'Advanced Charts',desc:'Candlestick • Timeframes',symbol:'📊'},{id:'ai',name:'AI Analysis',desc:'Signals • Probability',symbol:'✨'},{id:'options',name:'Option Chain',desc:'Calls • Puts • OI',symbol:'🧩'},{id:'scalping',name:'AI Smart Scalping',desc:'Manual strike • CE / PE / WAIT',symbol:'⚡'},{id:'breakout',name:'AI Breakout Intelligence',desc:'Real / Fake Breakout • Breakdown',symbol:'🚀'},{id:'breakoutRadar',name:'AI Breakout Radar',desc:'Trend • Volume • OI • Momentum',symbol:'📡'},{id:'performance',name:'AI Performance Center',desc:'Daily accuracy • Success rate • Calendar',symbol:'🎯'},{id:'technical',name:'Technical Analysis',desc:'RSI • MACD • VWAP',symbol:'📉'},{id:'risk',name:'Risk Meter',desc:'Market risk overview',symbol:'🛡️'},{id:'watchlist',name:'SCandle Engine',desc:'New engine section',symbol:'⭐'},{id:'settings',name:'Settings',desc:'Themes • Language',symbol:'⚙️'}];
+const HOME_EXPLORE_ITEMS=[{id:'chart',name:'Advanced Charts',desc:'Candlestick • Timeframes',symbol:'📊'},{id:'ai',name:'AI Analysis',desc:'Signals • Probability',symbol:'✨'},{id:'options',name:'Option Chain',desc:'Calls • Puts • OI',symbol:'🧩'},{id:'scalping',name:'AI Smart Scalping',desc:'Manual strike • CE / PE / WAIT',symbol:'⚡'},{id:'performance',name:'AI Performance Center',desc:'Daily accuracy • Success rate • Calendar',symbol:'🎯'},{id:'technical',name:'Technical Analysis',desc:'RSI • MACD • VWAP',symbol:'📉'},{id:'risk',name:'Risk Meter',desc:'Market risk overview',symbol:'🛡️'},{id:'watchlist',name:'SCandle Engine',desc:'New engine section',symbol:'⭐'},{id:'settings',name:'Settings',desc:'Themes • Language',symbol:'⚙️'}];
 const CHART_TIMEFRAMES=[['1m','1'],['3m','3'],['5m','5'],['10m','10'],['15m','15'],['30m','30'],['1h','60'],['2h','120'],['4h','240'],['Daily','D']];
 async function sendMarketAlert(type,title,body,dedupeKey){
  const enabled=(await SecureStore.getItemAsync('vgrow_notifications_enabled'))==='enabled';
@@ -757,63 +757,6 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <Row label="Order execution" value="DISABLED"/>
   <Row label="Data source" value="Existing FYERS feed only"/>
   <AppText style={s.settingDesc}>Targets are illustrative reference levels, not guaranteed fills or returns. This section does not place orders.</AppText>
- </Card>
- </>:page==='breakout'?<>
- <Card title="AI BREAKOUT INTELLIGENCE" extra={<AppText style={breakoutIntelligence.status==='READY'?s.green:s.accent}>{breakoutIntelligence.status}</AppText>}>  <AppText style={{fontSize:21,fontWeight:'900',color:breakoutIntelligence.direction==='BREAKOUT'||breakoutIntelligence.direction==='FAKE_BREAKDOWN'?green:breakoutIntelligence.direction==='BREAKDOWN'||breakoutIntelligence.direction==='FAKE_BREAKOUT'?'#F06B72':accent,textAlign:'center',paddingVertical:12}}>{breakoutIntelligence.label}</AppText>
-  <Row label="Index" value={selectedIndex}/>
-  <Row label="Timeframe" value={analysisResolution==='D'?'Daily':analysisResolution+' minute'}/>
-  <Row label="Signal score (not accuracy)" value={breakoutIntelligence.score===null?'--':breakoutIntelligence.score+'/100'}/>
-  <Row label="Break level" value={showMetric(breakoutIntelligence.level)}/>
-  <Row label="Reference resistance" value={showMetric(breakoutIntelligence.rangeHigh)}/>
-  <Row label="Reference support" value={showMetric(breakoutIntelligence.rangeLow)}/>
-  <Row label="Volume vs 20-candle average" value={breakoutIntelligence.volumeRatio===null?'--':breakoutIntelligence.volumeRatio+'x'}/>
-  <Row label="Retest confirmation" value={breakoutIntelligence.retest?'HELD':'NOT CONFIRMED'}/>
-  <AppText style={s.eyebrow}>AI REASONS</AppText>
-  {breakoutIntelligence.reasons.map((reason,i)=><Row key={'breakout-reason-'+i} label={'• '+reason}/>)}
- </Card>
- <Card title="80% ACCURACY VALIDATION">
-  <Row label="Current signal score" value={breakoutIntelligence.score===null?'--':breakoutIntelligence.score+'/100'}/>
-  <Row label="Verified historical accuracy" value="NOT YET ESTABLISHED"/>
-  <AppText style={s.settingDesc}>80% is a validation target, not a promised result. Accuracy must be measured using historical backtests and forward paper-trading outcomes. No order is placed.</AppText>
- </Card>
- <Card title="READ ONLY • DATA SAFETY">
-  <Row label="Data source" value="Existing verified FYERS candle / option snapshots"/>
-  <Row label="Live data integration" value="UNCHANGED"/>
-  <Row label="WebSocket" value="UNCHANGED"/>
-  <Row label="Order execution" value="DISABLED"/>
- </Card>
- </>:page==='breakoutRadar'?<>
- <Card title="AI BREAKOUT RADAR" extra={<AppText style={breakoutRadar.status==='READY'?s.green:s.accent}>{breakoutRadar.status}</AppText>}>
-  <AppText style={[s.eyebrow,{textAlign:'center'}]}>{selectedIndex} • {analysisResolution==='D'?'DAILY':analysisResolution+' MIN'} • EVIDENCE RADAR</AppText>
-  <View style={{alignItems:'center',paddingVertical:10}}>
-   <Svg width={220} height={220} viewBox="0 0 220 220">
-    {radarGridPaths.map((d,i)=><Path key={'radar-grid-'+i} d={d} stroke="#77847766" strokeWidth="1" fill="none"/>)}
-    {radarCoords.map((p,i)=><Line key={'radar-axis-'+i} x1={radarCenter} y1={radarCenter} x2={radarCenter+Math.cos((-90+i*60)*Math.PI/180)*radarRadius} y2={radarCenter+Math.sin((-90+i*60)*Math.PI/180)*radarRadius} stroke="#77847788" strokeWidth="1"/>)}
-    {breakoutRadar.availableCount>=3?<Path d={radarPolygonPath} fill={accent} fillOpacity="0.24" stroke={accent} strokeWidth="2.5"/>:null}
-    {radarCoords.map((p,i)=>breakoutRadar.axes[i].value===null?null:<Circle key={'radar-point-'+i} cx={p.x} cy={p.y} r="3.5" fill={accent}/>)}
-    <Circle cx={radarCenter} cy={radarCenter} r="3" fill={fg}/>
-   </Svg>
-  </View>
-  <Row label="Radar evidence score (not probability)" value={breakoutRadar.overall===null?'--':breakoutRadar.overall+'/100'}/>
-  {breakoutRadar.axes.map((axis,i)=><View key={'radar-axis-row-'+i} style={{paddingVertical:6}}>
-   <View style={s.split}><AppText style={s.rowLabel}>{axis.label}</AppText><AppText style={axis.value===null?s.accent:s.value}>{axis.value===null?'NOT AVAILABLE':axis.value+'/100'}</AppText></View>
-   <View style={s.barTrack}><View style={[s.barFill,{width:axis.value===null?'0%':axis.value+'%'}]}/></View>
-  </View>)}
-  <AppText style={s.settingDesc}>{breakoutRadar.note}</AppText>
- </Card>
- <Card title="BREAKOUT SIGNAL DETAIL">
-  <Row label="Current signal" value={breakoutDisplayLabel}/><Row label="Central Engine status" value={centralDecision?.status==="ready"?centralBreakoutStatus:"PENDING • local evidence only"}/>
-  <Row label="Breakout score" value={breakoutIntelligence.score===null?'--':breakoutIntelligence.score+'/100'}/>
-  <Row label="Reference resistance" value={showMetric(breakoutIntelligence.rangeHigh)}/>
-  <Row label="Reference support" value={showMetric(breakoutIntelligence.rangeLow)}/>
-  <Row label="Volume ratio" value={breakoutIntelligence.volumeRatio===null?'--':breakoutIntelligence.volumeRatio+'x'}/>
-  <Row label="Retest" value={breakoutIntelligence.retest?'HELD':'NOT CONFIRMED'}/>
-  <AppText style={s.settingDesc}>Radar follows the currently selected index and chart timeframe. It uses only snapshots already held by Vgrow; unavailable inputs remain unavailable.</AppText>
- </Card>
- <Card title="READ ONLY • DATA SAFETY">
-  <Row label="Live data integration" value="UNCHANGED"/>
-  <Row label="WebSocket" value="UNCHANGED"/>
-  <Row label="Order execution" value="DISABLED"/>
  </Card>
  </>:page==='performance'?<>
  <Card title="AI PERFORMANCE CENTER" extra={<AppText style={s.green}>● DAILY REPORT</AppText>}>
