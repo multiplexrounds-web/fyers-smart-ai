@@ -383,7 +383,7 @@ export default function App(){
     }catch(e){setFyersAuthStatus(previous=>({...previous,[key]:'unavailable'}));}
    }));
   };
-  const openFyersAuthorization=async(service)=>{const url=service==='main'?'https://fyers-smart-ai-1.onrender.com/fyers/login':'https://vgrow-option-chain.onrender.com/fyers/login';setAuthOpening(previous=>({...previous,[service]:true}));try{await Linking.openURL(url);}catch(e){Alert.alert('Unable to open authorization','Please check that a browser is available, then open '+url);}finally{setAuthOpening(previous=>({...previous,[service]:false}));}};
+  const openFyersAuthorization=async(service)=>{const url=service==='main'?'https://fyers-smart-ai-1.onrender.com/fyers/login':'https://vgrow-option-chain.onrender.com/fyers/login';setAuthOpening(previous=>({...previous,[service]:true}));try{await Linking.openURL(url);}catch(e){Alert.alert('Unable to open authorization','Vgrow could not open the browser. You can open this authorization link manually:\n'+url,[{text:'COPY LINK',onPress:()=>{}} ,{text:'OK'}]);}finally{setAuthOpening(previous=>({...previous,[service]:false}));}};
  useEffect(()=>{if(appIsActive&&page==='settings')refreshFyersAuthorization();},[appIsActive,page]);
  useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady)return;const quotes={status:quoteStatus,quotes:Object.values(marketQuotes||{})};processMarketAlerts(selectedIndex,marketAnalysis,quotes,optionChain,scalpStrike,scalpType,centralDecision).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,analysisSymbol,selectedIndex,marketAnalysis,quoteStatus,marketQuotes,optionChain,scalpStrike,scalpType,centralDecision]);
  useEffect(()=>{const id=setInterval(()=>setTime(new Date()),60000);return()=>clearInterval(id)},[]);
