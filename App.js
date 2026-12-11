@@ -9,7 +9,13 @@ import { buildBreakoutRadar } from './breakout_radar';
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});
 const NOTIFICATION_TYPES=[['trade','AI Smart Trade Decision','BUY CE / BUY PE signals'],['breakout','Breakout / Breakdown','Confirmed market breakouts'],['option','Option Chain AI','Smart Money OI and trap alerts'],['levels','Support & Resistance','Important level alerts'],['sentiment','Market Sentiment','Bullish / Bearish changes'],['scalping','AI Smart Scalping','New valid scalping setups']];
 const NOTIFICATION_CHANNELS={trade:{id:'vgrow-ai-trade',name:'AI Smart Trade Decision',sound:'ai_trade.wav'},breakout:{id:'vgrow-breakout',name:'Breakout / Breakdown',sound:'breakout.wav'},option:{id:'vgrow-option-chain',name:'Option Chain AI',sound:'option_chain.wav'},levels:{id:'vgrow-support-resistance',name:'Support & Resistance',sound:'support_resistance.wav'},sentiment:{id:'vgrow-market-sentiment',name:'Market Sentiment',sound:'market_sentiment.wav'},scalping:{id:'vgrow-ai-scalping',name:'AI Smart Scalping',sound:'scalping.wav'}};
-async function ensureNotificationChannels(){for(const channel of Object.values(NOTIFICATION_CHANNELS)){await Notifications.setNotificationChannelAsync(channel.id,{name:channel.name,importance:Notifications.AndroidImportance.HIGH,sound:channel.sound,vibrationPattern:[0,150,80,150],enableVibrate:true});}}
+let notificationChannelsPromise=null;
+async function ensureNotificationChannels(){
+ if(!notificationChannelsPromise){
+  notificationChannelsPromise=(async()=>{for(const channel of Object.values(NOTIFICATION_CHANNELS)){await Notifications.setNotificationChannelAsync(channel.id,{name:channel.name,importance:Notifications.AndroidImportance.HIGH,sound:channel.sound,vibrationPattern:[0,150,80,150],enableVibrate:true});}})().catch(error=>{notificationChannelsPromise=null;throw error;});
+ }
+ return notificationChannelsPromise;
+}
 
 const MAIN_SWIPE_PAGES=['home','chart','ai','watchlist','settings'];
 const HOME_MARKET_INDICES=['NIFTY 50','BANK NIFTY','FINNIFTY','SENSEX'];
