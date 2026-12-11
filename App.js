@@ -723,9 +723,6 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <View style={{flex:1}}><AppText style={{fontSize:19,fontWeight:'900',color:fg}}>AI Smart Scalping</AppText><AppText style={s.settingDesc}>INTELLIGENT MODE • AI AUTOMATIC STRIKE • MULTI-TIMEFRAME</AppText></View>
    <View style={{backgroundColor:card,borderRadius:12,padding:10,borderWidth:1,borderColor:accent+'66'}}><AppText style={{fontSize:11,color:green,fontWeight:'900'}}>● {quoteStatus==='live'?'LIVE':'DATA STATUS'}</AppText><AppText style={{fontSize:17,color:fg,fontWeight:'900'}}>{selectedIndex}</AppText><AppText style={{fontSize:12,color:fg}}>{showMetric(scalpSpot)}</AppText></View>
   </View>
-  <Row label="Option chain" value={optionChainStatus==='live'?'FYERS LIVE':optionChainStatus.toUpperCase()}/>
-  <Row label="Nearest expiry" value={String(optionExpiry)}/>
-  <Row label="PCR / Max Pain" value={optionFmt(optionSummary.pcr,3)+' / '+optionFmt(optionSummary.max_pain)}/>
  </Card> <Card title="AI AUTOMATIC STRIKE SELECTION">
   <Row label="Strike selection" value="AI AUTOMATIC"/>
   <Row label="Required timeframes" value="1m Entry + 3m Trend Filter"/><Row label="1m entry snapshot" value={Array.isArray(smartScalpTimeframes?.['1'])?String(smartScalpTimeframes['1'].length)+' candles':'UNAVAILABLE'}/><Row label="3m trend snapshot" value={Array.isArray(smartScalpTimeframes?.['3'])?String(smartScalpTimeframes['3'].length)+' candles':'UNAVAILABLE'}/>
@@ -738,48 +735,6 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <Row label="Target 1 / Target 2" value={smartScalpDecision?.target_1!==null&&smartScalpDecision?.target_1!==undefined?showMetric(smartScalpDecision.target_1)+' / '+showMetric(smartScalpDecision.target_2):'--'}/>
   {(smartScalpDecision?.reasons||['Waiting for verified multi-timeframe inputs.']).map((reason,index)=><AppText key={'scalp-reason-'+index} style={s.settingDesc}>• {reason}</AppText>)}
   <AppText style={s.settingDesc}>No Trade Zone is enabled. The Engine requires valid 1m entry and 3m trend candles, Central Engine confirmation, a fresh live option chain, confirming OI and complete contract Greeks. Check the reasons above for any missing input.</AppText>
- </Card>
- <Card title={'OPTION CHAIN • '+selectedIndex} extra={<AppText style={optionChainStatus==='live'?s.green:s.accent}>{optionChainStatus==='live'?'● FYERS LIVE':'● '+optionChainStatus.toUpperCase()}</AppText>}>
-  <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
-   <View><AppText style={{fontSize:16,fontWeight:'900',color:fg}}>{selectedIndex}</AppText><AppText style={s.settingDesc}>Spot {optionFmt(optionSpot,2)}</AppText></View>
-   <View style={[s.chip,{borderColor:accent,backgroundColor:accent+'18'}]}><AppText style={[s.chipText,{color:accent}]}>{String(optionExpiry)}</AppText></View>
-  </View>
-  {optionAuthRequired||optionChainStatus==='unauthorized'?<View style={{backgroundColor:card,borderWidth:1,borderColor:'#F4B94288',borderRadius:10,padding:12,marginBottom:10}}><AppText style={{color:fg,fontWeight:'800',fontSize:12}}>FYERS Option Chain Authorization Required</AppText><AppText style={s.settingDesc}>The independent Option Chain service has no active session. Authorize it again; no paid storage is required, but a service restart may require reauthorization.</AppText><TouchableOpacity onPress={()=>openFyersAuthorization('option')} disabled={authOpening.option} hitSlop={10} activeOpacity={0.65} style={{backgroundColor:accent,borderRadius:9,paddingVertical:11,paddingHorizontal:12,marginTop:10,alignItems:'center',opacity:authOpening.option?0.6:1}}><AppText style={{color:'#07110A',fontWeight:'900',fontSize:12}}>{authOpening.option?'OPENING...':'AUTHORIZE FYERS OPTION CHAIN'}</AppText></TouchableOpacity></View>:null}
-  <View style={{flexDirection:'row',alignItems:'center',backgroundColor:card,borderRadius:10,padding:4,marginBottom:12}}>
-   {['LTP','OI','GREEKS'].map(tab=><TouchableOpacity key={tab} onPress={()=>setScalpChainTab(tab)} style={{flex:1,alignItems:'center',paddingVertical:10,borderRadius:8,backgroundColor:scalpChainTab===tab?accent:'transparent'}}><AppText style={{fontWeight:'800',fontSize:12,color:scalpChainTab===tab?'#07111F':fg}}>{tab}</AppText></TouchableOpacity>)}
-  </View>
-  <View style={{flexDirection:'row',backgroundColor:card,paddingVertical:11,borderBottomWidth:1,borderColor:'#77847744'}}>
-   <View style={{flex:1,alignItems:'center'}}><AppText style={{fontSize:12,fontWeight:'900',color:'#25B9A8'}}>CALL {scalpChainTab==='LTP'?'LTP':scalpChainTab==='OI'?'OI':'GREEKS'}</AppText></View>
-   <View style={{width:88,alignItems:'center'}}><AppText style={{fontSize:12,fontWeight:'900',color:fg}}>STRIKE</AppText></View>
-   <View style={{flex:1,alignItems:'center'}}><AppText style={{fontSize:12,fontWeight:'900',color:'#F06B72'}}>PUT {scalpChainTab==='LTP'?'LTP':scalpChainTab==='OI'?'OI':'GREEKS'}</AppText></View>
-  </View>
-  {optionNearby.length?optionNearby.map(strike=>{
-   const ce=optionContractByKey.get(Number(strike)+':CE');
-   const pe=optionContractByKey.get(Number(strike)+':PE');
-   const selected=Number(scalpStrike)===strike;
-   const itmCall=Number(optionSpot)>strike, itmPut=Number(optionSpot)<strike, isAtm=strike===optionAtm;
-   const main=(row)=>scalpChainTab==='LTP'?optionFmt(row?.ltp,2):scalpChainTab==='OI'?optionFmt(row?.oi):'Δ '+optionFmt(row?.delta,3)+'  Γ '+optionFmt(row?.gamma,4);
-   const sub=(row)=>scalpChainTab==='LTP'?'OI '+optionFmt(row?.oi)+'  OI Δ '+optionFmt(row?.oi_change):scalpChainTab==='OI'?'OI Δ '+optionFmt(row?.oi_change)+'  VOL '+optionFmt(row?.volume):'IV '+optionFmt(row?.iv,2)+'  Θ '+optionFmt(row?.theta,3)+'  Vega '+optionFmt(row?.vega,3);
-   return <View key={strike} style={{flexDirection:'row',minHeight:66,borderBottomWidth:isAtm?2:1,borderTopWidth:isAtm?2:0,borderColor:isAtm?accent:'#77847730',backgroundColor:isAtm?accent+'24':selected?accent+'18':'transparent'}}>
-    <TouchableOpacity onPress={()=>{setScalpType('CE');setScalpStrike(strike);}} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:9,backgroundColor:itmCall?'#8C785522':'transparent',borderRightWidth:1,borderColor:'#77847722'}}>
-     <AppText style={{fontSize:15,fontWeight:'900',color:'#25B9A8'}}>{main(ce)}</AppText>
-     <AppText style={{fontSize:10,color:muted,marginTop:3}}>{sub(ce)}</AppText>
-    </TouchableOpacity>
-    <TouchableOpacity onPress={()=>setScalpStrike(strike)} style={{width:88,alignItems:'center',justifyContent:'center',backgroundColor:selected?accent+'20':card,borderRightWidth:1,borderLeftWidth:1,borderColor:'#77847722'}}>
-     <AppText style={{fontSize:15,fontWeight:'900',color:selected?accent:fg}}>{optionFmt(strike)}{selected?' ✓':''}</AppText>
-     {strike===optionAtm?<AppText style={{fontSize:9,color:accent,fontWeight:'900'}}>ATM</AppText>:null}
-    </TouchableOpacity>
-    <TouchableOpacity onPress={()=>{setScalpType('PE');setScalpStrike(strike);}} style={{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:9,backgroundColor:itmPut?'#8C785522':'transparent',borderLeftWidth:1,borderColor:'#77847722'}}>
-     <AppText style={{fontSize:15,fontWeight:'900',color:'#F06B72'}}>{main(pe)}</AppText>
-     <AppText style={{fontSize:10,color:muted,marginTop:3}}>{sub(pe)}</AppText>
-    </TouchableOpacity>
-   </View>;
-  }):<AppText style={[s.settingDesc,{paddingVertical:18,textAlign:'center'}]}>{optionChainStatus==='error'?'FYERS option chain unavailable.':'Waiting for verified option-chain data.'}</AppText>}
-  <View style={{flexDirection:'row',justifyContent:'space-between',paddingTop:12}}>
-   <AppText style={s.settingDesc}>ATM {optionFmt(optionAtm)} • PCR {optionFmt(optionSummary.pcr,3)}</AppText>
-   <AppText style={s.settingDesc}>Max Pain {optionFmt(optionSummary.max_pain)}</AppText>
-  </View>
-  <AppText style={s.settingDesc}>The AI engine automatically ranks eligible CE/PE contracts from the returned chain. Missing Greeks or incomplete data keeps the signal at WAIT.</AppText>
  </Card>
  <Card title="SMART AI ENGINE DECISION" extra={<AppText style={smartScalpDecision?.status==='ready'?s.green:s.accent}>{smartScalpDecision?.status==='ready'?'● VERIFIED SETUP':'● WAIT'}</AppText>}>
   <AppText style={{fontSize:27,fontWeight:'900',color:smartScalpDecision?.signal==='BUY CE'?green:smartScalpDecision?.signal==='BUY PE'?'#F06B72':accent,textAlign:'center',paddingVertical:12}}>{smartScalpDecision?.signal||'WAIT'}</AppText>
