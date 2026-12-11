@@ -313,16 +313,18 @@ def _breakout_radar_context(candles):
         # Explicit trap stop-buffer rules supplied by the user.
         if winner[0] == "BULL TRAP":
             entry, stop_loss = trap["close"], trap["high"] + 5.0
+            risk_points = stop_loss - entry
             trade_opportunity = {"status": "ready", "signal": winner[0], "direction": "DOWN",
                                  "entry": round(entry, 2), "stop_loss": round(stop_loss, 2),
-                                 "risk_points": round(stop_loss - entry, 2), "target": None,
-                                 "target_status": "pending", "target_reason": "Target multiple (2R or 2.5R) not selected."}
+                                 "risk_points": round(risk_points, 2), "target": round(entry - (2.0 * risk_points), 2),
+                                 "target_multiple": "2R", "target_status": "ready", "target_reason": "Target set at 2R."}
         elif winner[0] == "BEARISH TRAP":
             entry, stop_loss = trap["close"], trap["low"] - 5.0
+            risk_points = entry - stop_loss
             trade_opportunity = {"status": "ready", "signal": winner[0], "direction": "UP",
                                  "entry": round(entry, 2), "stop_loss": round(stop_loss, 2),
-                                 "risk_points": round(entry - stop_loss, 2), "target": None,
-                                 "target_status": "pending", "target_reason": "Target multiple (2R or 2.5R) not selected."}
+                                 "risk_points": round(risk_points, 2), "target": round(entry + (2.0 * risk_points), 2),
+                                 "target_multiple": "2R", "target_status": "ready", "target_reason": "Target set at 2R."}
     else:
         result.update(status="scanning", reason="No signal currently meets all defined confirmation rules.")
     result.update({
