@@ -304,15 +304,29 @@ def _breakout_radar_context(candles):
         signals[3].update(status="ACTIVE", confidence=strength, active=True, direction="UP")
         active.append(("BEARISH TRAP", strength, "UP"))
 
+    trade_opportunity = None
     if active:
         # Highest-confidence active event controls the radar scan line.
         winner = max(active, key=lambda x: x[1])
         result.update(status="active", active_signal=winner[0], trade_direction=winner[2],
                       reason="Confirmed from the supplied candle snapshot.")
+        # Explicit trap stop-buffer rules supplied by the user.
+        if winner[0] == "BULL TRAP":
+            entry, stop_loss = trap["close"], trap["high"] + 5.0
+            trade_opportunity = {"status": "ready", "signal": winner[0], "direction": "DOWN",
+                                 "entry": round(entry, 2), "stop_loss": round(stop_loss, 2),
+                                 "risk_points": round(stop_loss - entry, 2), "target": None,
+                                 "target_status": "pending", "target_reason": "Target multiple (2R or 2.5R) not selected."}
+        elif winner[0] == "BEARISH TRAP":
+            entry, stop_loss = trap["close"], trap["low"] - 5.0
+            trade_opportunity = {"status": "ready", "signal": winner[0], "direction": "UP",
+                                 "entry": round(entry, 2), "stop_loss": round(stop_loss, 2),
+                                 "risk_points": round(entry - stop_loss, 2), "target": None,
+                                 "target_status": "pending", "target_reason": "Target multiple (2R or 2.5R) not selected."}
     else:
         result.update(status="scanning", reason="No signal currently meets all defined confirmation rules.")
     result.update({
-        "signals": signals, "resistance": round(resistance, 2), "support": round(support, 2),
+        "signals": signals, "trade_opportunity": trade_opportunity, "resistance": round(resistance, 2), "support": round(support, 2),
         "average_volume": round(average_volume, 2), "volume_multiple": round(volume_multiple, 2) if volume_multiple is not None else None,
         "body_percent": round(body, 2), "upper_wick_percent": round(upper_wick, 2),
         "lower_wick_percent": round(lower_wick, 2), "current_price": round(follow["close"], 2),
