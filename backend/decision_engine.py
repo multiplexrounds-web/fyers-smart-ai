@@ -213,6 +213,113 @@ def _liquidity_context(candles):
     }
 
 
+
+def _breakout_radar_context(candles):
+    """Four-signal radar derived only from the candle snapshot already sent to Central Engine."""
+    rows = []
+    for candle in (candles or []):
+        if not isinstance(candle, dict):
+            continue
+        values = {key: _number(candle.get(key)) for key in ("open", "high", "low", "close", "volume")}
+        if any(values[k] is None for k in ("open", "high", "low", "close")):
+            continue
+        if values["high"] < values["low"]:
+            continue
+        rows.append(values)
+    pending_signal = lambda name, color: {"name": name, "status": "SCANNING", "confidence": None, "color": color, "active": False}
+    signals = [
+        pending_signal("REAL BREAKOUT", "#20B879"),
+        pending_signal("FAKE BREAKOUT", "#E5A51A"),
+        pending_signal("BULL TRAP", "#E34D55"),
+        pending_signal("BEARISH TRAP", "#22B8CF"),
+    ]
+    result = {"status": "pending", "interval": "5m", "signals": signals, "active_signal": None,
+              "trade_direction": None, "reason": "Waiting for enough verified candle history."}
+    if len(rows) < 22:
+        return result
+
+    # Use 20-30 completed candles before the two latest candles as the reference range.
+    reference = rows[-32:-2] if len(rows) >= 32 else rows[:-2]
+    if len(reference) < 20:
+        return result
+    resistance = max(x["high"] for x in reference)
+    support = min(x["low"] for x in reference)
+    avg_volumes = [x["volume"] for x in rows[-22:-2] if x["volume"] is not None and x["volume"] > 0]
+    if len(avg_volumes) != 20:
+        return result
+    average_volume = sum(avg_volumes) / 20.0
+    breakout, follow = rows[-2], rows[-1]
+
+    def candle_parts(c):
+        height = max(0.0, c["high"] - c["low"])
+        if height <= 0:
+            return 0.0, 0.0, 0.0
+        body = abs(c["close"] - c["open"]) / height * 100.0
+        upper = (c["high"] - max(c["open"], c["close"])) / height * 100.0
+        lower = (min(c["open"], c["close"]) - c["low"]) / height * 100.0
+        return body, upper, lower
+
+    body, upper_wick, lower_wick = candle_parts(breakout)
+    follow_body, _, _ = candle_parts(follow)
+    volume_multiple = breakout["volume"] / average_volume if breakout["volume"] is not None else None
+    follow_volume_multiple = follow["volume"] / average_volume if follow["volume"] is not None else None
+    tolerance_up, tolerance_down = resistance * 0.0004, support * 0.0004
+    active = []
+
+    # Real breakout requires a decisive close, strong body/volume and next-candle follow-through.
+    real_up = (breakout["close"] >= resistance + tolerance_up and body >= 65 and
+               volume_multiple is not None and volume_multiple >= 1.8 and follow["high"] > breakout["high"])
+    real_down = (breakout["close"] <= support - tolerance_down and body >= 65 and
+                 volume_multiple is not None and volume_multiple >= 1.8 and follow["low"] < breakout["low"])
+    if real_up or real_down:
+        strength = min(95, 80 + int(min(15, max(0, (body - 65) / 2 + (volume_multiple - 1.8) * 5))))
+        signals[0].update(status="ACTIVE", confidence=strength, active=True,
+                          direction="UP" if real_up else "DOWN")
+        active.append(("REAL BREAKOUT", strength, "UP" if real_up else "DOWN"))
+
+    # Fake breakout: marginal extension, weak body/volume and no follow-through / range re-entry.
+    near_up = 0 < breakout["close"] - resistance <= 5
+    near_down = 0 < support - breakout["close"] <= 5
+    failed_up = follow["close"] <= resistance or follow["high"] <= breakout["high"]
+    failed_down = follow["close"] >= support or follow["low"] >= breakout["low"]
+    fake = ((near_up and failed_up) or (near_down and failed_down)) and body < 45 and volume_multiple is not None and volume_multiple < 1.2
+    if fake:
+        risk = min(45, 30 + int(min(15, (45 - body) / 3 + (1.2 - volume_multiple) * 10)))
+        signals[1].update(status="ACTIVE", confidence=risk, active=True,
+                          direction="DOWN" if near_up else "UP")
+        active.append(("FAKE BREAKOUT", risk, "DOWN" if near_up else "UP"))
+
+    # Trap signals are based on rejection wick and volume spike at the prior range boundary.
+    trap = rows[-1]
+    trap_body, trap_upper, trap_lower = candle_parts(trap)
+    trap_volume = trap["volume"] / average_volume if trap["volume"] is not None else None
+    bull_trap = trap["high"] > resistance and trap["close"] < resistance and trap_upper >= 55 and trap_volume is not None and trap_volume >= 1.5
+    bear_trap = trap["low"] < support and trap["close"] > support and trap_lower >= 55 and trap_volume is not None and trap_volume >= 1.5
+    if bull_trap:
+        strength = min(95, 85 + int(min(10, (trap_upper - 55) / 4 + (trap_volume - 1.5) * 3)))
+        signals[2].update(status="ACTIVE", confidence=strength, active=True, direction="DOWN")
+        active.append(("BULL TRAP", strength, "DOWN"))
+    if bear_trap:
+        strength = min(95, 85 + int(min(10, (trap_lower - 55) / 4 + (trap_volume - 1.5) * 3)))
+        signals[3].update(status="ACTIVE", confidence=strength, active=True, direction="UP")
+        active.append(("BEARISH TRAP", strength, "UP"))
+
+    if active:
+        # Highest-confidence active event controls the radar scan line.
+        winner = max(active, key=lambda x: x[1])
+        result.update(status="active", active_signal=winner[0], trade_direction=winner[2],
+                      reason="Confirmed from the supplied candle snapshot.")
+    else:
+        result.update(status="scanning", reason="No signal currently meets all defined confirmation rules.")
+    result.update({
+        "signals": signals, "resistance": round(resistance, 2), "support": round(support, 2),
+        "average_volume": round(average_volume, 2), "volume_multiple": round(volume_multiple, 2) if volume_multiple is not None else None,
+        "body_percent": round(body, 2), "upper_wick_percent": round(upper_wick, 2),
+        "lower_wick_percent": round(lower_wick, 2), "current_price": round(follow["close"], 2),
+    })
+    return result
+
+
 def build_decision_context(indicators, market_bias, risk_score, option_pcr=None, tool_inputs=None):
     """Build every AI tool context from already-fetched, validated feature inputs."""
     indicators = indicators or {}
@@ -425,6 +532,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
             "support_resistance": {"status": "ready" if support is not None and resistance is not None else "pending", "support": support, "resistance": resistance},
             "risk_meter": {"status": "ready" if ready else "pending", "score": round(risk, 2) if ready else None, "level": risk_level, "trend_stability": trend_stability, "momentum_score": momentum},
             "liquidity": _liquidity_context(breakout_candles),
+            "breakout_radar": _breakout_radar_context(breakout_candles),
             "market_sentiment": {"status": "ready" if sentiment_ready else "pending", "label": sentiment, "advances": tools.get("sentiment_up"), "declines": tools.get("sentiment_down")},
             "option_chain": {
                 "status": "ready" if valid_pcr and oi_ready else "pending",
