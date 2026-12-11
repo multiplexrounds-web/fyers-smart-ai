@@ -27,6 +27,192 @@ def _option_signal(row):
     return "NEUTRAL"
 
 
+
+def _candle_day(value):
+    """Return an India-market date from an existing candle timestamp."""
+    from datetime import datetime, timezone
+    try:
+        from zoneinfo import ZoneInfo
+        india = ZoneInfo("Asia/Kolkata")
+    except Exception:
+        india = timezone.utc
+    try:
+        if isinstance(value, (int, float)) or (isinstance(value, str) and value.strip().replace(".", "", 1).isdigit()):
+            stamp = float(value)
+            if stamp > 100000000000:
+                stamp /= 1000.0
+            return datetime.fromtimestamp(stamp, tz=timezone.utc).astimezone(india).date()
+        if isinstance(value, str) and value.strip():
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=india)
+            return parsed.astimezone(india).date()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+    return None
+
+
+def _liquidity_context(candles):
+    """Calculate liquidity zones only from the candle snapshot already supplied to Central Engine."""
+    rows = [c for c in (candles or []) if isinstance(c, dict)]
+    normalized = []
+    for index, candle in enumerate(rows):
+        high, low = _number(candle.get("high")), _number(candle.get("low"))
+        close, volume = _number(candle.get("close")), _number(candle.get("volume"))
+        if high is None or low is None or close is None or high < low:
+            continue
+        normalized.append({
+            "source_index": index, "high": high, "low": low, "close": close,
+            "volume": volume, "time": candle.get("time"),
+        })
+    if len(normalized) < 7:
+        return {
+            "status": "pending", "reason": "At least 7 valid candles are required to identify swing points.",
+            "strength": None, "badge": "PENDING", "active_zones": 0, "swept_zones": 0,
+            "zones": [], "sentiment": "PENDING", "distance_points": None,
+            "strongest_zone": None, "data_availability": {"candles": False, "volume": False, "pdh_pdl": False},
+        }
+
+    pivots = {"BSL": [], "SSL": []}
+    for i in range(3, len(normalized) - 3):
+        item = normalized[i]
+        left, right = normalized[i-3:i], normalized[i+1:i+4]
+        if all(item["high"] > x["high"] for x in left + right):
+            pivots["BSL"].append({"price": item["high"], "index": i, "volume": item["volume"]})
+        if all(item["low"] < x["low"] for x in left + right):
+            pivots["SSL"].append({"price": item["low"], "index": i, "volume": item["volume"]})
+
+    # PDH / PDL are derived only if the supplied candles contain at least two dates.
+    day_ranges = {}
+    for item in normalized:
+        day = _candle_day(item["time"])
+        if day is None:
+            continue
+        if day not in day_ranges:
+            day_ranges[day] = {"high": item["high"], "low": item["low"]}
+        else:
+            day_ranges[day]["high"] = max(day_ranges[day]["high"], item["high"])
+            day_ranges[day]["low"] = min(day_ranges[day]["low"], item["low"])
+    ordered_days = sorted(day_ranges)
+    pdh = pdl = None
+    if len(ordered_days) >= 2:
+        previous_day = day_ranges[ordered_days[-2]]
+        pdh, pdl = previous_day["high"], previous_day["low"]
+
+    zones = []
+    for side in ("BSL", "SSL"):
+        clusters = []
+        for pivot in sorted(pivots[side], key=lambda p: p["price"]):
+            matched = None
+            for cluster in clusters:
+                center = sum(p["price"] for p in cluster) / len(cluster)
+                tolerance = center * 0.0004
+                if abs(pivot["price"] - center) <= tolerance:
+                    matched = cluster
+                    break
+            if matched is None:
+                clusters.append([pivot])
+            else:
+                matched.append(pivot)
+
+        for cluster in clusters:
+            if len(cluster) < 2:
+                continue
+            prices = [p["price"] for p in cluster]
+            center = sum(prices) / len(prices)
+            lower, upper = min(prices), max(prices)
+            last_pivot_index = max(p["index"] for p in cluster)
+            swept_at = None
+            for j in range(last_pivot_index + 1, len(normalized)):
+                candle = normalized[j]
+                if side == "BSL" and candle["high"] > upper and candle["close"] < lower:
+                    swept_at = j
+                    break
+                if side == "SSL" and candle["low"] < lower and candle["close"] > upper:
+                    swept_at = j
+                    break
+
+            touch_score = min(len(cluster) * 12, 35)
+            volume_scores = []
+            volume_available = True
+            volume_multiples = []
+            for pivot in cluster:
+                idx = pivot["index"]
+                prior = normalized[max(0, idx - 20):idx]
+                prior_volumes = [x["volume"] for x in prior if x["volume"] is not None and x["volume"] >= 0]
+                pivot_volume = pivot["volume"]
+                if len(prior_volumes) < 20 or pivot_volume is None:
+                    volume_available = False
+                    continue
+                average = sum(prior_volumes) / 20
+                if average <= 0:
+                    volume_available = False
+                    continue
+                multiple = pivot_volume / average
+                volume_multiples.append(multiple)
+                volume_scores.append(30 if multiple >= 1.8 else 18 if multiple >= 1.2 else 8)
+            volume_score = max(volume_scores) if volume_scores else 0
+
+            reference = pdh if side == "BSL" else pdl
+            pdh_pdl_available = reference is not None
+            near_previous_day = bool(reference is not None and abs(center - reference) <= reference * 0.0005)
+            previous_day_score = 25 if near_previous_day else 0
+
+            nearest_round = round(center / 100.0) * 100.0
+            round_score = 10 if abs(center - nearest_round) <= 10 else 0
+            strength = min(100, touch_score + volume_score + previous_day_score + round_score)
+            zones.append({
+                "side": side, "price": round(center, 2), "lower": round(lower, 2), "upper": round(upper, 2),
+                "touches": len(cluster), "touch_score": touch_score,
+                "volume_score": volume_score, "volume_multiple": round(max(volume_multiples), 2) if volume_multiples else None,
+                "previous_day_score": previous_day_score, "previous_day_reference": reference,
+                "previous_day_available": pdh_pdl_available, "round_number_score": round_score,
+                "strength": strength, "status": "swept" if swept_at is not None else "active",
+                "swept_index": swept_at,
+            })
+
+    active_count = sum(1 for z in zones if z["status"] == "active")
+    swept_count = sum(1 for z in zones if z["status"] == "swept")
+    strongest = max(zones, key=lambda z: z["strength"]) if zones else None
+    current_price = normalized[-1]["close"]
+    distance = abs(current_price - strongest["price"]) if strongest else None
+
+    swept_bsl = any(z["side"] == "BSL" and z["status"] == "swept" for z in zones)
+    swept_ssl = any(z["side"] == "SSL" and z["status"] == "swept" for z in zones)
+    if swept_bsl and swept_ssl:
+        sentiment = "Trapped Buyers & Trapped Sellers"
+    elif swept_bsl:
+        sentiment = "Trapped Buyers"
+    elif swept_ssl:
+        sentiment = "Trapped Sellers"
+    elif strongest and distance <= 20:
+        sentiment = "Approaching Sell Trap" if strongest["side"] == "BSL" else "Approaching Buy Trap"
+    else:
+        sentiment = "Liquidity Building"
+
+    if strongest:
+        badge = "HIGH TRAP RISK" if strongest["strength"] >= 75 else "MODERATE RISK" if strongest["strength"] >= 50 else "LOW LIQUIDITY"
+        reason = "Strongest identified liquidity zone."
+    else:
+        badge, reason = "PENDING", "No liquidity zone has at least two clustered swing points."
+
+    return {
+        "status": "ready" if strongest else "pending", "reason": reason,
+        "strength": strongest["strength"] if strongest else None, "badge": badge,
+        "active_zones": active_count, "swept_zones": swept_count, "zones": zones,
+        "sentiment": sentiment, "distance_points": round(distance, 2) if distance is not None else None,
+        "current_price": current_price,
+        "strongest_zone": strongest,
+        "needle_angle": (strongest["strength"] * 180.0 / 100.0) - 90.0 if strongest else None,
+        "data_availability": {
+            "candles": True,
+            "volume": bool(strongest and strongest["volume_multiple"] is not None),
+            "pdh_pdl": pdh is not None and pdl is not None,
+            "pdh": pdh, "pdl": pdl,
+        },
+    }
+
+
 def build_decision_context(indicators, market_bias, risk_score, option_pcr=None, tool_inputs=None):
     """Build every AI tool context from already-fetched, validated feature inputs."""
     indicators = indicators or {}
@@ -238,6 +424,7 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
             "breakout_detection": {"status": breakout, "confirmed": breakout in {"BREAKOUT", "BREAKDOWN"}},
             "support_resistance": {"status": "ready" if support is not None and resistance is not None else "pending", "support": support, "resistance": resistance},
             "risk_meter": {"status": "ready" if ready else "pending", "score": round(risk, 2) if ready else None, "level": risk_level, "trend_stability": trend_stability, "momentum_score": momentum},
+            "liquidity": _liquidity_context(breakout_candles),
             "market_sentiment": {"status": "ready" if sentiment_ready else "pending", "label": sentiment, "advances": tools.get("sentiment_up"), "declines": tools.get("sentiment_down")},
             "option_chain": {
                 "status": "ready" if valid_pcr and oi_ready else "pending",
