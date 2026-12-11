@@ -5,6 +5,7 @@ on:
     branches:
       - feature/vgrow-safe-ai-integration-batch
       - fix/vgrow-performance-navigation-controls
+      - fix/phase5-ai-strike-scandle-api-wiring
   workflow_dispatch:
 
 permissions:
