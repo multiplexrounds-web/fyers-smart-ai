@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/vgrow-safe-ai-integration-batch
 
 jobs:
   build:
