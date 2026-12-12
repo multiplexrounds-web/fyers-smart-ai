@@ -351,51 +351,55 @@ def _ema21(values):
 
 
 def _ai_market_verdict_context(indicators, tools, risk, radar):
-    """Four-pillar verdict from existing Central Engine candle and option-chain snapshots only."""
+    """Four-pillar verdict using only verified snapshots already supplied to Central Engine."""
     indicators = indicators or {}
     tools = tools or {}
-    candles = tools.get("breakout_candles") or []
+    candles_5m = tools.get("candles_5m") or tools.get("breakout_candles") or []
     spot = _number(tools.get("last_close"))
+    if spot is None and candles_5m and isinstance(candles_5m[-1], dict):
+        spot = _number(candles_5m[-1].get("close"))
     vwap = _number(indicators.get("vwap"))
     risk_value = _number(risk)
 
-    # Pillar 1: sum supplied per-contract OI changes by option side.
-    rows = tools.get("option_chain_rows") or []
-    call_changes = [_number(row.get("oi_change")) for row in rows
-                    if isinstance(row, dict) and row.get("option_type") == "CE"]
-    put_changes = [_number(row.get("oi_change")) for row in rows
-                   if isinstance(row, dict) and row.get("option_type") == "PE"]
-    call_changes = [value for value in call_changes if value is not None]
-    put_changes = [value for value in put_changes if value is not None]
+    # Pillar 1: intraday OI change by side. Never substitute total OI for OI change.
+    chain_context = tools.get("option_chain") or {}
+    rows = tools.get("option_chain_rows") or chain_context.get("options_chain") or []
+    call_changes, put_changes = [], []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        option_type = str(row.get("option_type") or row.get("optionType") or "").upper()
+        raw_change = row.get("oi_change")
+        if raw_change is None:
+            raw_change = row.get("oich", row.get("change_in_oi"))
+        change = _number(raw_change)
+        if change is not None and option_type == "CE":
+            call_changes.append(change)
+        elif change is not None and option_type == "PE":
+            put_changes.append(change)
     call_change = sum(call_changes) if call_changes else None
     put_change = sum(put_changes) if put_changes else None
     intraday_pcr = None
     p1 = None
     if call_change is not None and put_change is not None:
-        if call_change <= 0:
-            intraday_pcr = 1.50
-        else:
-            intraday_pcr = put_change / call_change
-        if intraday_pcr is not None:
-            p1 = max(0.0, min(25.0, ((intraday_pcr - 0.70) / 0.60) * 25.0))
+        intraday_pcr = 1.50 if call_change <= 0 else put_change / call_change
+        p1 = max(0.0, min(25.0, ((intraday_pcr - 0.70) / 0.60) * 25.0))
     p1_label = ("BULLISH" if p1 >= 16 else "BEARISH" if p1 <= 9 else "NEUTRAL") if p1 is not None else "PENDING"
 
-    # Pillar 2: spot versus the existing shared VWAP.
+    # Pillar 2: price versus the existing shared VWAP.
     vwap_diff = ((spot - vwap) / vwap * 100.0) if spot is not None and vwap is not None and vwap > 0 else None
     p2 = max(0.0, min(25.0, ((vwap_diff + 0.40) / 0.80) * 25.0)) if vwap_diff is not None else None
     vwap_label = ("ABOVE" if vwap_diff > 0.05 else "BELOW" if vwap_diff < -0.05 else "AT VWAP") if vwap_diff is not None else "PENDING"
 
-    # Pillar 3: calculate EMA21 from the already-supplied 5m candles; aggregate triples for 15m.
-    closes_5m = [_number(row.get("close")) for row in candles if isinstance(row, dict)]
+    # Pillar 3: require actual 5m and 15m candle snapshots; do not synthesize 15m bars from 5m closes.
+    timeframe_candles = tools.get("timeframe_candles") or {}
+    candles_15m = tools.get("candles_15m") or timeframe_candles.get("15") or timeframe_candles.get("15m") or []
+    closes_5m = [_number(row.get("close")) for row in candles_5m if isinstance(row, dict)]
+    closes_15m = [_number(row.get("close")) for row in candles_15m if isinstance(row, dict)]
     closes_5m = [value for value in closes_5m if value is not None]
-    ema5 = _ema21(closes_5m)
-    closes_15m = []
-    if len(closes_5m) >= 63:
-        tail = closes_5m[-63:]
-        closes_15m = [tail[index + 2] for index in range(0, 63, 3)]
-    ema15 = _ema21(closes_15m)
-    p3 = None
-    mtf_label = "PENDING"
+    closes_15m = [value for value in closes_15m if value is not None]
+    ema5, ema15 = _ema21(closes_5m), _ema21(closes_15m)
+    p3, mtf_label = None, "PENDING"
     if spot is not None and ema5 is not None and ema15 is not None:
         above5, above15 = spot > ema5, spot > ema15
         below5, below15 = spot < ema5, spot < ema15
@@ -406,14 +410,12 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
         else:
             p3, mtf_label = 12.5, "MIXED / SPLIT"
 
-    # Pillar 4: confirmed traps from the existing Central Engine Breakout Radar.
-    p4 = None
-    trap_label = "PENDING"
-    trap_triggered = False
-    if isinstance(radar, dict) and radar.get("status") != "pending":
+    # Pillar 4: use confirmed traps from the existing Central Engine Breakout Radar.
+    p4, trap_label, trap_triggered = None, "PENDING", False
+    if isinstance(radar, dict) and radar.get("status") not in {None, "pending"}:
         signals = radar.get("signals") or []
-        bull_trap = next((item for item in signals if str(item.get("name", "")).upper() == "BULL TRAP"), {})
-        bear_trap = next((item for item in signals if str(item.get("name", "")).upper() in {"BEARISH TRAP", "BEAR TRAP"}), {})
+        bull_trap = next((item for item in signals if isinstance(item, dict) and str(item.get("name", "")).upper() == "BULL TRAP"), {})
+        bear_trap = next((item for item in signals if isinstance(item, dict) and str(item.get("name", "")).upper() in {"BEARISH TRAP", "BEAR TRAP"}), {})
         bull_active = bull_trap.get("status") == "ACTIVE" and (_number(bull_trap.get("confidence")) or 0) >= 75
         bear_active = bear_trap.get("status") == "ACTIVE" and (_number(bear_trap.get("confidence")) or 0) >= 75
         if bull_active:
@@ -421,17 +423,14 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
         elif bear_active:
             p4, trap_label, trap_triggered = 25.0, "BEAR TRAP BOUNCE", True
         elif vwap_diff is not None:
-            p4 = 22.0 if vwap_diff >= 0 else 3.0
-            trap_label = "NO TRAPS DETECTED"
+            p4, trap_label = (22.0 if vwap_diff >= 0 else 3.0), "NO TRAPS DETECTED"
 
     pillar_scores = [p1, p2, p3, p4]
     complete = all(value is not None for value in pillar_scores)
     score = round(sum(pillar_scores)) if complete else None
     agreement = sum(abs(value - 12.5) for value in pillar_scores) if complete else None
     confidence = round(45 + (agreement / 50.0) * 47) if agreement is not None else None
-    verdict = "PENDING"
-    direction = "PENDING"
-    conviction = "DATA PENDING"
+    verdict, direction, conviction = "PENDING", "PENDING", "DATA PENDING"
     if score is not None:
         if score >= 72:
             verdict, direction, conviction = "BULLISH BIAS", "BULLISH", "HIGH CONVICTION"
@@ -444,7 +443,7 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
         else:
             verdict, direction, conviction = "NEUTRAL / SIDEWAYS", "NEUTRAL", "NO CLEAR EDGE"
 
-    action = "⏸️ ACTION BIAS: SIDEWAYS RANGE • WAIT FOR BREAKOUT • PROTECT CAPITAL"
+    action = "⏸️ ACTION BIAS: SIDEWAYS RANGE • WAIT FOR VERIFIED DATA • PROTECT CAPITAL"
     if trap_triggered or (risk_value is not None and risk_value > 75):
         action = "🚨 ACTION BIAS: HIGH TRAP / VOLATILITY • REDUCE QTY 50% • STRICT SL"
     elif score is not None and confidence is not None and direction == "BULLISH" and confidence >= 60 and risk_value is not None and risk_value < 65:
@@ -454,12 +453,8 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
 
     return {
         "status": "ready" if complete else "pending",
-        "score": score,
-        "verdict": verdict,
-        "direction": direction,
-        "conviction": conviction,
-        "bulls_pct": score,
-        "bears_pct": 100 - score if score is not None else None,
+        "score": score, "verdict": verdict, "direction": direction, "conviction": conviction,
+        "bulls_pct": score, "bears_pct": 100 - score if score is not None else None,
         "confidence": confidence,
         "pillars": {
             "oi_flow": {"score": round(p1, 2) if p1 is not None else None, "label": p1_label, "pcr": round(intraday_pcr, 3) if intraday_pcr is not None else None, "call_oi_change": call_change, "put_oi_change": put_change},
@@ -469,7 +464,7 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
         },
         "risk_score": round(risk_value, 2) if risk_value is not None else None,
         "action_bias": action,
-        "note": "Scores use only the supplied Central Engine candle, indicator, option-chain and radar snapshots. Missing inputs remain pending."
+        "note": "Uses existing Central Engine snapshots only. Intraday OI change and genuine 5m/15m candle inputs are required; missing data remains pending."
     }
 
 def build_decision_context(indicators, market_bias, risk_score, option_pcr=None, tool_inputs=None):
