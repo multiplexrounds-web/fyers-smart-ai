@@ -372,9 +372,9 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
     intraday_pcr = None
     p1 = None
     if call_change is not None and put_change is not None:
-        if call_change <= 0 and put_change > 0:
+        if call_change <= 0:
             intraday_pcr = 1.50
-        elif call_change > 0:
+        else:
             intraday_pcr = put_change / call_change
         if intraday_pcr is not None:
             p1 = max(0.0, min(25.0, ((intraday_pcr - 0.70) / 0.60) * 25.0))
