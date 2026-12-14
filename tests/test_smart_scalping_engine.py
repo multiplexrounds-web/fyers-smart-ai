@@ -91,13 +91,35 @@ class SmartScalpingSafetyTests(unittest.TestCase):
         self.assertEqual(result["booking_guidance"]["execution"],
                          "READ_ONLY_GUIDANCE_NO_ORDERS_OR_AUTOMATIC_BOOKING")
 
-    def test_missing_greeks_returns_diagnostic_wait(self):
+    def test_missing_optional_greeks_do_not_block_best_pick_or_directional_candidate(self):
         payload = valid_payload()
         payload["option_chain"]["options_chain"][0].pop("delta")
+        payload["option_chain"]["options_chain"][0].pop("gamma")
         result = build_smart_scalping_decision(payload)
+        self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["CE"]["greeks_status"], "partial")
+        self.assertIsNone(result["best_picks"]["CE"]["contract"]["delta"])
+        self.assertIsNone(result["best_picks"]["CE"]["contract"]["gamma"])
+        self.assertEqual(result["signal"], "BUY CE", result["reasons"])
+        self.assertFalse(result["order_execution"])
+
+    def test_missing_oi_change_keeps_best_pick_but_blocks_directional_confirmation(self):
+        payload = valid_payload()
+        payload["option_chain"]["options_chain"][0].pop("oi_change")
+        payload["option_chain"]["options_chain"][1].pop("oi_change")
+        result = build_smart_scalping_decision(payload)
+        self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["PE"]["status"], "ready")
         self.assertEqual(result["signal"], "WAIT")
-        self.assertIn("greeks_diagnostic", result)
-        self.assertIn("delta", result["greeks_diagnostic"]["missing_fields"])
+        self.assertTrue(any("OI-change values are unavailable" in reason for reason in result["reasons"]))
+        self.assertFalse(result["order_execution"])
+
+    def test_zero_oi_change_does_not_block_best_pick(self):
+        payload = valid_payload()
+        payload["option_chain"]["options_chain"][0]["oi_change"] = 0
+        result = build_smart_scalping_decision(payload)
+        self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["CE"]["contract"]["oi_change"], 0)
         self.assertFalse(result["order_execution"])
 
     def test_both_ce_and_pe_best_picks_are_returned_independently(self):
