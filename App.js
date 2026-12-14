@@ -230,21 +230,26 @@ export default function App(){
  const optionVega=greekReady('vega')?greekValue('vega'):null;
  // AI STRIKE derives picks only from the existing read-only option-chain snapshot.
  const aiStrikeScore=(row,rows)=>{
-  const delta=Number(row.delta),gamma=Number(row.gamma),theta=Number(row.theta),ltp=Number(row.ltp),bid=Number(row.bid),ask=Number(row.ask),oi=Number(row.oi);
-  if(![delta,gamma,theta,ltp].every(Number.isFinite)||ltp<=0)return null;
-  const deltaScore=Math.max(0,35-Math.abs(Math.abs(delta)-0.625)*140);
-  const maxGamma=Math.max(0,...rows.map(x=>Number(x.gamma)).filter(Number.isFinite));
-  const gammaScore=maxGamma>0?30*Math.max(0,gamma)/maxGamma:0;
-  const thetaScore=Math.max(0,20-Math.abs(theta)*2);
-  const spread=bid>0&&ask>=bid?ask-bid:null;
-  const spreadScore=spread===null?0:Math.max(0,15*(1-Math.min(1,spread/Math.max(0.15,ltp*0.02))));
-  const oiMax=Math.max(0,...rows.map(x=>Number(x.oi)).filter(Number.isFinite));
-  const liquidityScore=oiMax>0&&oi>0?spreadScore*(0.5+0.5*Math.min(1,oi/oiMax)):0;
+  const num=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):null;
+  const ltp=num(row.ltp),oi=num(row.oi),volume=num(row.volume),delta=num(row.delta),gamma=num(row.gamma),theta=num(row.theta),bid=num(row.bid),ask=num(row.ask);
+  if(ltp===null||ltp<=0||oi===null||oi<=0||volume===null||volume<=0)return null;
+  const parts=[];
+  if(delta!==null){const absDelta=Math.abs(delta);parts.push({score:Math.max(0,35-Math.abs(absDelta-0.625)*140),weight:35});}
+  const gammaValues=rows.map(x=>num(x.gamma)).filter(x=>x!==null&&x>=0);
+  const maxGamma=gammaValues.length?Math.max(...gammaValues):null;
+  if(gamma!==null&&maxGamma!==null&&maxGamma>0)parts.push({score:30*Math.max(0,gamma)/maxGamma,weight:30});
+  if(theta!==null)parts.push({score:Math.max(0,20-Math.abs(theta)*2),weight:20});
+  const spread=bid!==null&&ask!==null&&bid>0&&ask>=bid?ask-bid:null;
+  const spreadScore=spread===null?null:Math.max(0,15*(1-Math.min(1,spread/Math.max(0.15,ltp*0.02))));
+  const oiMax=Math.max(0,...rows.map(x=>num(x.oi)||0));
+  if(spreadScore!==null&&oiMax>0)parts.push({score:spreadScore*(0.5+0.5*Math.min(1,oi/oiMax)),weight:15});
+  const availableWeight=parts.reduce((sum,p)=>sum+p.weight,0);
+  const score=availableWeight?Math.round(parts.reduce((sum,p)=>sum+p.score,0)/availableWeight*100):null;
   const move=row.option_type==='CE'?25:-25;
-  const gain=delta*move+0.5*gamma*move*move+theta*(5/60);
-  return {row,score:Math.max(0,Math.min(100,Math.round(deltaScore+gammaScore+thetaScore+liquidityScore))),gain,roi:gain/ltp*100};
+  const gain=delta!==null&&gamma!==null&&theta!==null?delta*move+0.5*gamma*move*move+theta*(5/60):null;
+  return {row,score,gain,roi:gain===null?null:gain/ltp*100,greeksStatus:delta!==null&&gamma!==null&&theta!==null?'complete':'partial',distance:Math.abs(Number(row.strike_price)-Number(optionSpot||row.strike_price))};
  };
- const aiStrikeCandidates=(type)=>optionValidRows.filter(x=>x.option_type===type).map(x=>aiStrikeScore(x,optionValidRows.filter(y=>y.option_type===type))).filter(Boolean).sort((a,b)=>b.score-a.score);
+ const aiStrikeCandidates=(type)=>optionValidRows.filter(x=>x.option_type===type).map(x=>aiStrikeScore(x,optionValidRows.filter(y=>y.option_type===type))).filter(Boolean).sort((a,b)=>(b.score??-1)-(a.score??-1)||a.distance-b.distance);
  const aiStrikeCE=aiStrikeCandidates('CE')[0]||null,aiStrikePE=aiStrikeCandidates('PE')[0]||null;
  const aiStrikeReady=optionChainStatus==='live'&&!!aiStrikeCE&&!!aiStrikePE;
 
@@ -285,8 +290,9 @@ export default function App(){
  const riskScore=aiReady&&aiAnalysis.risk_score!==null&&aiAnalysis.risk_score!==undefined&&Number.isFinite(Number(aiAnalysis.risk_score))?Math.max(0,Math.min(100,Number(aiAnalysis.risk_score))):null;
  const riskLevel=riskScore===null?'Awaiting data':aiRiskLevel(riskScore);
  const scalpCandles=marketAnalysis?.candles||[];
- const breakoutIntelligence=selectedIndexCalculationEnabled?analyzeBreakout({candles:scalpCandles,indicators:analysisIndicators,optionChain,marketBias:aiAnalysis.market_bias}):{label:'CALCULATIONS OFF'};
-  const breakoutRadar=selectedIndexCalculationEnabled?buildBreakoutRadar({indicators:analysisIndicators,optionChain:optionChain?{...optionChain,status:optionChainStatus}:null,optionChainStatus,breakout:{...breakoutIntelligence,candles:scalpCandles},centralDecision}):{axes:[]};
+ const radarCandles5m=Array.isArray(smartScalpTimeframes?.['5'])?smartScalpTimeframes['5']:(analysisResolution==='5'?scalpCandles:[]);
+ const breakoutIntelligence=selectedIndexCalculationEnabled?analyzeBreakout({candles:radarCandles5m,indicators:analysisIndicators,optionChain,marketBias:aiAnalysis.market_bias}):{label:'CALCULATIONS OFF'};
+  const breakoutRadar=selectedIndexCalculationEnabled?buildBreakoutRadar({indicators:analysisIndicators,optionChain:optionChain?{...optionChain,status:optionChainStatus}:null,optionChainStatus,breakout:{...breakoutIntelligence,candles:radarCandles5m},centralDecision}):{axes:[]};
   const radarCenter=110,radarRadius=78,radarCoords=breakoutRadar.axes.map((axis,i)=>{const angle=(-90+i*60)*Math.PI/180,r=radarRadius*(axis.value===null?0:axis.value/100);return {x:radarCenter+Math.cos(angle)*r,y:radarCenter+Math.sin(angle)*r};});
   const radarPolygonPath=radarCoords.map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ')+' Z';
   const radarGridPaths=[25,50,75,100].map(level=>Array.from({length:6},(_,i)=>{const angle=(-90+i*60)*Math.PI/180,r=radarRadius*level/100;return {x:radarCenter+Math.cos(angle)*r,y:radarCenter+Math.sin(angle)*r};}).map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ')+' Z');
@@ -742,8 +748,8 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <AppText style={[s.settingDesc,{marginTop:8}]}>Results are calculated by SCandle Engine from supplied 5M OHLCV history using candle body/wicks, EMA/VWAP trend, RVOL, RSI and ADX. No separate feed or WebSocket is used.</AppText>
   </Card>
   <Card title={t.sentiment}><View style={s.split}><AppText style={s.rowLabel}>MARKET SENTIMENT</AppText><AppText style={[s.value,{color:centralSentimentLabel==='BULLISH'?green:centralSentimentLabel==='BEARISH'?'#F06B72':accent}]}>{centralSentimentLabel}</AppText></View><View style={{flexDirection:'row',height:9,borderRadius:8,overflow:'hidden',marginTop:9}}><View style={{width:sentimentBull+'%',backgroundColor:green}}/><View style={{flex:1,backgroundColor:'#F06B72'}}/></View><View style={s.split}><AppText style={s.settingDesc}>Bullish {sentimentReady?sentimentBull+'%':'--'}</AppText><AppText style={s.settingDesc}>Bearish {sentimentReady?sentimentBear+'%':'--'}</AppText></View><AppText style={s.settingDesc}>{sentimentReady?breadthQuotes.length+' live indices • based on FYERS price change':'Waiting for verified live index quotes.'}</AppText></Card>
- <Card title="AI BREAKOUT RADAR" extra={<AppText style={centralBreakoutRadar?.status==='active'?s.green:s.accent}>{centralDecision?.status==='ready'?'● LIVE':'● SCANNING'}</AppText>}>
-  <AppText style={[s.settingDesc,{marginBottom:4}]}>Radar Scan • {selectedIndex} • {analysisResolution==='5'?'5m':analysisResolution+'m'} Interval</AppText>
+ <Card title="AI BREAKOUT RADAR" extra={<AppText style={centralBreakoutRadar?.status==='active'?s.green:s.accent}>{centralBreakoutRadar?.status==='active'?'● CONFIRMED':centralBreakoutRadar?.status==='scanning'?'● SCANNING':'● DATA PENDING'}</AppText>}>
+  <AppText style={[s.settingDesc,{marginBottom:4}]}>Radar Scan • {selectedIndex} • 5m Central Engine candles</AppText>
   <View style={{alignItems:'center',justifyContent:'center',paddingVertical:4}}>
    <Svg width="100%" height={292} viewBox="0 0 320 292">
     <Circle cx="160" cy="146" r="112" stroke={accent+'88'} strokeWidth="2" fill={accent+'08'}/>
