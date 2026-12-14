@@ -108,13 +108,22 @@ class SmartScalpingSafetyTests(unittest.TestCase):
         self.assertEqual(result["best_picks"]["PE"]["contract"]["option_type"], "PE")
         self.assertFalse(result["order_execution"])
 
-    def test_missing_greeks_blocks_only_that_side_best_pick(self):
+    def test_missing_greeks_keeps_core_data_best_pick_and_marks_partial(self):
         payload = valid_payload()
         payload["option_chain"]["options_chain"][1].pop("vega")
+        payload["option_chain"]["options_chain"][1].pop("delta")
+        payload["option_chain"]["options_chain"][1].pop("gamma")
+        payload["option_chain"]["options_chain"][1].pop("theta")
+        payload["option_chain"]["options_chain"][1].pop("iv")
         result = build_smart_scalping_decision(payload)
+        pe = result["best_picks"]["PE"]
         self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
-        self.assertEqual(result["best_picks"]["PE"]["status"], "pending")
-        self.assertIn("vega", result["best_picks"]["PE"]["reason"])
+        self.assertEqual(pe["status"], "ready")
+        self.assertEqual(pe["data_quality"], "PARTIAL_GREEKS")
+        self.assertEqual(pe["contract"]["delta"], None)
+        self.assertEqual(pe["contract"]["gamma"], None)
+        self.assertIn("vega", pe["missing_greeks"])
+        self.assertFalse(result["order_execution"])
 
     def test_high_risk_blocks_synthetic_setup(self):
         payload = valid_payload()
