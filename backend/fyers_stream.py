@@ -14,6 +14,7 @@ SYMBOLS = [
     "NSE:FINNIFTY-INDEX",
     "BSE:SENSEX-INDEX",
 ]
+ALLOWED_SYMBOLS = set(SYMBOLS)
 
 
 class FyersStreamHub:
@@ -25,6 +26,35 @@ class FyersStreamHub:
         self.socket = None
         self.starting = False
         self.lock = threading.Lock()
+        self.symbols = set(SYMBOLS)
+
+    def update_symbols(self, requested):
+        # NIFTY 50 is mandatory; only the known index symbols are accepted.
+        if not isinstance(requested, list):
+            return
+        next_symbols = {item for item in requested if isinstance(item, str) and item in ALLOWED_SYMBOLS}
+        next_symbols.add("NSE:NIFTY50-INDEX")
+        with self.lock:
+            previous = set(self.symbols)
+            self.symbols = next_symbols
+            current_socket = self.socket
+        if current_socket is None:
+            return
+        removed = sorted(previous - next_symbols)
+        added = sorted(next_symbols - previous)
+        try:
+            if removed:
+                unsubscribe = getattr(current_socket, "unsubscribe", None)
+                if callable(unsubscribe):
+                    unsubscribe(symbols=removed, data_type="SymbolUpdate")
+            if added:
+                subscribe = getattr(current_socket, "subscribe", None)
+                if callable(subscribe):
+                    subscribe(symbols=added, data_type="SymbolUpdate")
+            self.publish_from_thread({"type": "status", "status": "subscriptions_updated", "symbols": sorted(next_symbols)})
+        except Exception:
+            logger.exception("FYERS WebSocket subscription update failed")
+            self.publish_from_thread({"type": "status", "status": "stream_error"})
 
     async def broadcast(self, payload):
         stale = []
@@ -77,7 +107,9 @@ class FyersStreamHub:
 
                     try:
                         self.publish_from_thread({"type": "status", "status": "connected"})
-                        subscribe(symbols=SYMBOLS, data_type="SymbolUpdate")
+                        with self.lock:
+                            active_symbols = sorted(self.symbols)
+                        subscribe(symbols=active_symbols, data_type="SymbolUpdate")
                         current_socket.keep_running()
                     except Exception:
                         logger.exception("FYERS WebSocket subscribe/keep_running failed")
@@ -136,7 +168,13 @@ def create_stream_router(token_provider: Callable[[], Tuple[Optional[str], Optio
 
         try:
             while True:
-                await websocket.receive_text()
+                raw_message = await websocket.receive_text()
+                try:
+                    command = json.loads(raw_message)
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(command, dict) and command.get("type") == "subscription_update":
+                    hub.update_symbols(command.get("symbols"))
         except WebSocketDisconnect:
             hub.clients.discard(websocket)
         except Exception:
