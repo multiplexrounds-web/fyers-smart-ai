@@ -435,7 +435,7 @@ export default function App(){
   let socket=null;
   let retryTimer=null;
   let watchdogTimer=null;
-  let reconnecting=false;
+  let reconnectPending=false;
   let currentAppState=AppState.currentState||'active';
   let lastTickAt=Date.now();
   let receivedTick=false;
@@ -444,12 +444,12 @@ export default function App(){
    return day>=1&&day<=5&&minutes>=555&&minutes<=930;
   };
   const scheduleReconnect=(delay=3000)=>{
-   if(!active||currentAppState!=='active'||retryTimer)return;
-   retryTimer=setTimeout(()=>{retryTimer=null;connect();},delay);
+   if(!active||currentAppState!=='active'||retryTimer||reconnectPending)return;
+   reconnectPending=true;
+   retryTimer=setTimeout(()=>{retryTimer=null;reconnectPending=false;connect();},delay);
   };
   const forceReconnect=()=>{
-   if(!active||currentAppState!=='active'||reconnecting)return;
-   reconnecting=true;
+   if(!active||currentAppState!=='active'||reconnectPending)return;
    const previousSocket=socket;
    socket=null;
    if(previousSocket){
@@ -460,7 +460,6 @@ export default function App(){
     try{previousSocket.close();}catch(e){}
    }
    setStreamStatus('connecting');
-   reconnecting=false;
    scheduleReconnect(1200);
   };
   const connect=()=>{
@@ -473,7 +472,7 @@ export default function App(){
    try{
     const candidate=new WebSocket('wss://fyers-smart-ai-1.onrender.com/ws/market');
     socket=candidate;
-    candidate.onopen=()=>{if(active&&socket===candidate){marketSocketRef.current=candidate;sendIndexSubscriptions(indexSubscriptionRef.current);}};
+    candidate.onopen=()=>{if(active&&socket===candidate){marketSocketRef.current=candidate;setStreamStatus('connected');sendIndexSubscriptions(indexSubscriptionRef.current);}};
     candidate.onmessage=(event)=>{
      if(!active||socket!==candidate)return;
      try{
@@ -481,8 +480,9 @@ export default function App(){
       if(message?.type==='status'){
        const status=String(message.status||'connecting').toLowerCase();
        if(status.includes('stream_error')||status==='error'||status==='unavailable'||status==='message_error'){
-        setStreamStatus('error');
-        forceReconnect();
+        // The backend FYERS SDK already owns its reconnect loop. Keep this
+        // client WebSocket open instead of creating another /ws/market session.
+        setStreamStatus('reconnecting');
         return;
        }
        setStreamStatus(message.status||'connecting');
