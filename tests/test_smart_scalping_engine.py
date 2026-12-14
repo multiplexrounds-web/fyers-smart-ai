@@ -113,8 +113,10 @@ class SmartScalpingSafetyTests(unittest.TestCase):
         payload["option_chain"]["options_chain"][1].pop("vega")
         result = build_smart_scalping_decision(payload)
         self.assertEqual(result["best_picks"]["CE"]["status"], "ready")
-        self.assertEqual(result["best_picks"]["PE"]["status"], "pending")
-        self.assertIn("vega", result["best_picks"]["PE"]["reason"])
+        self.assertEqual(result["best_picks"]["PE"]["status"], "ready")
+        self.assertEqual(result["best_picks"]["PE"]["greeks_status"], "partial")
+        self.assertIn("vega", result["best_picks"]["PE"]["missing_greeks"])
+        self.assertIsNone(result["best_picks"]["PE"]["contract"]["vega"])
 
     def test_high_risk_blocks_synthetic_setup(self):
         payload = valid_payload()
