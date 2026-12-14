@@ -182,20 +182,23 @@ def fyers_callback(
 
 
 @app.get("/market/quotes")
-def market_quotes():
-    """Return verified FYERS index quotes only; never synthesize missing values."""
+def market_quotes(enabled_indices: str = Query(default="NIFTY,BANKNIFTY,FINNIFTY,SENSEX")):
+    """Return verified FYERS index quotes only for enabled indices; NIFTY 50 is mandatory."""
     if not _access_token:
         raise HTTPException(
             status_code=503,
             detail="FYERS is not authorized in this backend process. Re-authorize at /fyers/login.",
         )
     app_id = os.getenv("FYERS_APP_ID", "").strip()
-    symbols = [
-        ("NIFTY 50", "NSE:NIFTY50-INDEX"),
-        ("BANK NIFTY", "NSE:NIFTYBANK-INDEX"),
-        ("FINNIFTY", "NSE:FINNIFTY-INDEX"),
-        ("SENSEX", "BSE:SENSEX-INDEX"),
-    ]
+    all_symbols = {
+        "NIFTY": ("NIFTY 50", "NSE:NIFTY50-INDEX"),
+        "BANKNIFTY": ("BANK NIFTY", "NSE:NIFTYBANK-INDEX"),
+        "FINNIFTY": ("FINNIFTY", "NSE:FINNIFTY-INDEX"),
+        "SENSEX": ("SENSEX", "BSE:SENSEX-INDEX"),
+    }
+    requested = {item.strip().upper() for item in enabled_indices.split(",") if item.strip()}
+    requested.add("NIFTY")
+    symbols = [all_symbols[key] for key in all_symbols if key in requested]
     try:
         client = fyersModel.FyersModel(
             client_id=app_id,
