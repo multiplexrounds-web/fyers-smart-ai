@@ -1,4 +1,5 @@
 name: Smart Scalping Engine Offline Tests
+# Validate read-only CE/PE best picks with partial Greek availability
 
 on:
   push:
