@@ -404,7 +404,7 @@ def _best_pick_for_side(rows, spot, option_type):
         if any(value is None for value in core.values()):
             continue
         if (core["strike_price"] <= 0 or core["ltp"] <= 0 or
-                core["oi"] <= 0 or core["volume"] <= 0 or core["oi_change"] <= 0):
+                core["oi"] <= 0 or core["volume"] <= 0):
             continue
         greeks = {key: _number(row.get(key)) for key in
                   ("iv", "delta", "gamma", "theta", "vega")}
