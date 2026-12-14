@@ -177,7 +177,7 @@ export default function App(){
  const marketSocketRef=useRef(null);
  useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_index_subscription_control_v1');if(active&&saved){const parsed=JSON.parse(saved);setIndexSubscriptionEnabled(previous=>({...previous,NIFTY:true,BANKNIFTY:parsed?.BANKNIFTY!==false,FINNIFTY:parsed?.FINNIFTY!==false,SENSEX:parsed?.SENSEX!==false}));}}catch(e){}finally{if(active)setIndexSubscriptionReady(true);}})();return()=>{active=false};},[]);
  const sendIndexSubscriptions=(settings)=>{const socket=marketSocketRef.current;if(!socket||socket.readyState!==WebSocket.OPEN)return;const symbols=['NSE:NIFTY50-INDEX'];if(settings.BANKNIFTY!==false)symbols.push('NSE:NIFTYBANK-INDEX');if(settings.FINNIFTY!==false)symbols.push('NSE:FINNIFTY-INDEX');if(settings.SENSEX!==false)symbols.push('BSE:SENSEX-INDEX');try{socket.send(JSON.stringify({type:'subscription_update',symbols}));}catch(e){}};
- const toggleIndexSubscription=(index,enabled)=>{if(index==='NIFTY')return;setIndexSubscriptionEnabled(previous=>{const next={...previous,[index]:enabled,NIFTY:true};indexSubscriptionRef.current=next;SecureStore.setItemAsync('vgrow_index_subscription_control_v1',JSON.stringify(next)).catch(()=>{});sendIndexSubscriptions(next);return next;});};
+ const toggleIndexSubscription=(index,enabled)=>{if(index==='NIFTY')return;setIndexSubscriptionEnabled(previous=>{const next={...previous,[index]:enabled,NIFTY:true};indexSubscriptionRef.current=next;SecureStore.setItemAsync('vgrow_index_subscription_control_v1',JSON.stringify(next)).catch(()=>{});sendIndexSubscriptions(next);if(!enabled){const names={BANKNIFTY:'BANK NIFTY',FINNIFTY:'FINNIFTY',SENSEX:'SENSEX'};const name=names[index];if(name){delete latestStreamTicks.current[name];setMarketQuotes(current=>{const updated={...current};delete updated[name];return updated;});}}return next;});};
  const [marketQuotes,setMarketQuotes]=useState({});
  const [optionChain,setOptionChain]=useState(null);
  const [optionChainStatus,setOptionChainStatus]=useState('connecting');
@@ -482,6 +482,9 @@ export default function App(){
       const symbol=String(tick.symbol||'');
       const names={'NSE:NIFTY50-INDEX':'NIFTY 50','NSE:NIFTYBANK-INDEX':'BANK NIFTY','NSE:FINNIFTY-INDEX':'FINNIFTY','BSE:SENSEX-INDEX':'SENSEX'};
       const name=names[symbol];
+      const indexKeys={'NSE:NIFTY50-INDEX':'NIFTY','NSE:NIFTYBANK-INDEX':'BANKNIFTY','NSE:FINNIFTY-INDEX':'FINNIFTY','BSE:SENSEX-INDEX':'SENSEX'};
+      const indexKey=indexKeys[symbol];
+      if(!indexKey||(indexKey!=='NIFTY'&&indexSubscriptionRef.current[indexKey]===false))return;
       const price=Number(tick.ltp);
       if(!name||!Number.isFinite(price)||price<=0)return;
       const quote={name,symbol,last_price:price,...(tick.ch!==undefined?{change:tick.ch}:{}),...(tick.chp!==undefined?{change_percent:tick.chp}:{}),...(tick.open_price!==undefined?{open:tick.open_price}:{}),...(tick.high_price!==undefined?{high:tick.high_price}:{}),...(tick.low_price!==undefined?{low:tick.low_price}:{}),...(tick.prev_close_price!==undefined?{previous_close:tick.prev_close_price}:{}),...(tick.vol_traded_today!==undefined?{volume:tick.vol_traded_today}:{})};
