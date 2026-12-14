@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/vgrow-safe-ai-integration-batch
+      - fix/ai-radar-strike-selection-stable
   workflow_dispatch:
 
 permissions:
