@@ -169,6 +169,7 @@ export default function App(){
  const [indexCalculationEnabled,setIndexCalculationEnabled]=useState({NIFTY:true,BANKNIFTY:true,FINNIFTY:true,SENSEX:true});
  const [indexCalculationReady,setIndexCalculationReady]=useState(false);
  useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_index_calculation_control_v1');if(active&&saved){const parsed=JSON.parse(saved);setIndexCalculationEnabled(previous=>Object.fromEntries(Object.keys(previous).map(key=>[key,parsed?.[key]!==false])));}}catch(e){}finally{if(active)setIndexCalculationReady(true);}})();return()=>{active=false};},[]);
+ const toggleIndexCalculation=(index,enabled)=>{setIndexCalculationEnabled(previous=>{const next={...previous,[index]:enabled};SecureStore.setItemAsync('vgrow_index_calculation_control_v1',JSON.stringify(next)).catch(()=>{});return next;});};
  const [indexSubscriptionEnabled,setIndexSubscriptionEnabled]=useState({NIFTY:true,BANKNIFTY:true,FINNIFTY:true,SENSEX:true});
  const [indexSubscriptionReady,setIndexSubscriptionReady]=useState(false);
  const indexSubscriptionRef=useRef(indexSubscriptionEnabled);
