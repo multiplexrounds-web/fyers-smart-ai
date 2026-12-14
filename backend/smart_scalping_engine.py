@@ -388,57 +388,86 @@ def _build_directional_decision(payload):
 
 
 def _best_pick_for_side(rows, spot, option_type):
-    """Rank one CE or PE contract using verified fields only."""
+    """Rank a CE/PE contract from live core fields; show unavailable Greeks as PENDING."""
     candidates = []
-    missing_fields = set()
     checked = 0
+    missing_core = set()
     for row in rows:
         if not isinstance(row, dict) or str(row.get("option_type") or "").upper() != option_type:
             continue
         checked += 1
-        fields = ("strike_price", "ltp", "oi", "oi_change", "volume", "iv", "delta", "gamma", "theta", "vega")
-        values = {key: _number(row.get(key)) for key in fields}
-        missing_fields.update(key for key in fields if values[key] is None)
-        if any(value is None for value in values.values()):
+        # These fields identify a tradable, liquid contract. Greeks are optional
+        # for ranking and are never fabricated; each missing Greek remains None.
+        core = {key: _number(row.get(key)) for key in
+                ("strike_price", "ltp", "oi", "oi_change", "volume")}
+        missing_core.update(key for key, value in core.items() if value is None)
+        if any(value is None for value in core.values()):
             continue
-        if values["strike_price"] <= 0 or values["ltp"] <= 0 or values["oi"] <= 0 or values["volume"] <= 0 or values["oi_change"] <= 0:
+        if (core["strike_price"] <= 0 or core["ltp"] <= 0 or
+                core["oi"] <= 0 or core["volume"] <= 0 or core["oi_change"] <= 0):
             continue
-        if option_type == "CE" and not 0.35 <= values["delta"] <= 0.75:
-            continue
-        if option_type == "PE" and not -0.75 <= values["delta"] <= -0.35:
-            continue
-        values["distance_from_spot"] = abs(values["strike_price"] - spot)
-        candidates.append(values)
+        greeks = {key: _number(row.get(key)) for key in
+                  ("iv", "delta", "gamma", "theta", "vega")}
+        delta = greeks["delta"]
+        delta_valid = (0.35 <= delta <= 0.75) if option_type == "CE" else (
+            -0.75 <= delta <= -0.35) if delta is not None else False
+        # Prefer the configured Delta band when available; otherwise use the
+        # nearest-to-ATM contract and explicitly mark Delta unavailable.
+        target_delta = 0.50 if option_type == "CE" else -0.50
+        candidates.append({
+            **core, **greeks,
+            "distance_from_spot": abs(core["strike_price"] - spot),
+            "delta_valid": delta_valid,
+            "delta_distance": abs(delta - target_delta) if delta is not None else None,
+        })
+
     if not candidates:
-        reason = ("Required live Greeks/contract fields missing: " + ", ".join(sorted(missing_fields))) if missing_fields else "No contract passed price, liquidity, positive OI-change and Delta filters."
-        return {"status": "pending", "contract": None, "checked_contracts": checked, "reason": reason}
+        reason = ("Required live contract fields missing: " +
+                  ", ".join(sorted(missing_core))) if missing_core else (
+                  "No contract passed positive LTP, OI, OI-change and volume checks.")
+        return {"status": "pending", "contract": None,
+                "checked_contracts": checked, "reason": reason}
+
+    # If any contracts have a usable Delta in the preferred band, rank those
+    # first. Otherwise choose nearest ATM from verified core fields.
+    in_delta_band = [item for item in candidates if item["delta_valid"]]
+    pool = in_delta_band or candidates
     target_delta = 0.50 if option_type == "CE" else -0.50
-    candidates.sort(key=lambda item: (
-        abs(item["delta"] - target_delta),
+    pool.sort(key=lambda item: (
+        0 if item["delta_valid"] else 1,
+        item["delta_distance"] if item["delta_distance"] is not None else float("inf"),
         item["distance_from_spot"],
         -item["volume"],
         -item["oi_change"],
     ))
-    selected = candidates[0]
+    selected = pool[0]
+    contract = {
+        "strike_price": selected["strike_price"],
+        "option_type": option_type,
+        "ltp": selected["ltp"],
+        "oi": selected["oi"],
+        "oi_change": selected["oi_change"],
+        "volume": selected["volume"],
+        "iv": selected["iv"],
+        "delta": selected["delta"],
+        "gamma": selected["gamma"],
+        "theta": selected["theta"],
+        "vega": selected["vega"],
+    }
+    missing_greeks = [key for key in ("iv", "delta", "gamma", "theta", "vega")
+                      if selected[key] is None]
     return {
         "status": "ready",
-        "contract": {
-            "strike_price": selected["strike_price"],
-            "option_type": option_type,
-            "ltp": selected["ltp"],
-            "oi": selected["oi"],
-            "oi_change": selected["oi_change"],
-            "volume": selected["volume"],
-            "iv": selected["iv"],
-            "delta": selected["delta"],
-            "gamma": selected["gamma"],
-            "theta": selected["theta"],
-            "vega": selected["vega"],
-        },
+        "contract": contract,
         "checked_contracts": checked,
-        "selection_basis": ["Complete live Greeks", "Positive OI change", "Positive volume and open interest", "Delta in the configured range", "Closest-to-ATM / Delta-near-0.50 ranking"],
+        "greeks_status": "partial" if missing_greeks else "complete",
+        "missing_greeks": missing_greeks,
+        "selection_basis": [
+            "Verified live LTP, OI, OI change and volume",
+            "Preferred Delta band when available; otherwise nearest-to-ATM",
+            "Missing Greeks remain unavailable and are not estimated",
+        ],
     }
-
 
 def build_smart_scalping_decision(payload):
     """Return independent CE and PE Best Picks plus the unchanged directional setup."""
