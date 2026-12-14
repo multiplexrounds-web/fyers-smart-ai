@@ -1,5 +1,5 @@
 name: Build FYERS SMART AI APK
-# AI strike fallback and evidence-only radar validation
+# AI strike fallback, optional Greek ranking, and evidence-only radar validation
 
 on:
   workflow_dispatch:
