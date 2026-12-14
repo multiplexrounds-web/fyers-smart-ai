@@ -290,17 +290,22 @@ def _build_directional_decision(payload):
         if not isinstance(row, dict) or row.get("option_type") != option_type:
             continue
         eligible_side_rows += 1
-        values = {key: _number(row.get(key)) for key in ("strike_price", "ltp", "oi", "oi_change", "volume", "iv", "delta", "gamma", "theta", "vega")}
+        values = {key: _number(row.get(key)) for key in ("strike_price", "ltp", "oi", "volume")}
+        values["oi_change"] = _number(row.get("oi_change", row.get("oich", row.get("change_in_oi"))))
+        values.update({key: _number(row.get(key)) for key in ("iv", "delta", "gamma", "theta", "vega")})
         missing_greek_fields.update(key for key in ("iv", "delta", "gamma", "theta", "vega") if values[key] is None)
-        if any(value is None for value in values.values()):
+        if any(values[key] is None for key in ("strike_price", "ltp", "oi", "volume")):
             continue
-        if values["strike_price"] <= 0 or values["ltp"] <= 0 or values["oi"] <= 0 or values["volume"] <= 0 or values["oi_change"] <= 0:
+        if values["strike_price"] <= 0 or values["ltp"] <= 0 or values["oi"] <= 0 or values["volume"] <= 0:
             continue
-        if option_type == "CE" and not 0.35 <= values["delta"] <= 0.75:
+        # A verified Delta outside the preferred band is excluded. If Delta is
+        # absent, retain the contract and rank it by distance from spot.
+        if option_type == "CE" and values["delta"] is not None and not 0.35 <= values["delta"] <= 0.75:
             continue
-        if option_type == "PE" and not -0.75 <= values["delta"] <= -0.35:
+        if option_type == "PE" and values["delta"] is not None and not -0.75 <= values["delta"] <= -0.35:
             continue
         values["distance"] = abs(values["strike_price"] - spot)
+        values["delta_distance"] = abs(values["delta"] - (0.50 if option_type == "CE" else -0.50)) if values["delta"] is not None else None
         candidates.append(values)
     if not candidates:
         if missing_greek_fields:
@@ -310,14 +315,24 @@ def _build_directional_decision(payload):
             })
         return _wait([f"No liquid {option_type} contract passed price, OI, volume, OI-change and delta filters."], timeframe_results)
 
-    preferred_oi = sum(max(0, _number(row.get("oi_change")) or 0) for row in rows
-                       if isinstance(row, dict) and row.get("option_type") == option_type)
-    opposing_oi = sum(max(0, _number(row.get("oi_change")) or 0) for row in rows
-                      if isinstance(row, dict) and row.get("option_type") == opposing_type)
+    oi_change_rows = [row for row in rows if isinstance(row, dict)
+                       and row.get("option_type") in {"CE", "PE"}
+                       and _number(row.get("oi_change", row.get("oich", row.get("change_in_oi")))) is not None]
+    if not oi_change_rows:
+        return _wait(["Verified OI-change values are unavailable. Best Pick can still select a live contract, but directional confirmation remains pending."], timeframe_results)
+    preferred_oi = sum(max(0, _number(row.get("oi_change", row.get("oich", row.get("change_in_oi")))) or 0)
+                       for row in rows if isinstance(row, dict) and row.get("option_type") == option_type)
+    opposing_oi = sum(max(0, _number(row.get("oi_change", row.get("oich", row.get("change_in_oi")))) or 0)
+                      for row in rows if isinstance(row, dict) and row.get("option_type") == opposing_type)
     if preferred_oi <= opposing_oi:
         return _wait(["Option-chain CE/PE OI buildup does not confirm the selected direction."], timeframe_results)
 
-    candidates.sort(key=lambda item: (item["distance"], -item["volume"], -item["oi_change"]))
+    candidates.sort(key=lambda item: (
+        0 if item["delta_distance"] is not None else 1,
+        item["delta_distance"] if item["delta_distance"] is not None else float("inf"),
+        item["distance"], -item["volume"],
+        -(item["oi_change"] if item["oi_change"] is not None else 0.0),
+    ))
     selected = candidates[0]
     premium = selected["ltp"]
 
@@ -349,6 +364,8 @@ def _build_directional_decision(payload):
             "strike_price": selected["strike_price"], "option_type": option_type,
             "ltp": premium, "delta": selected["delta"], "oi": selected["oi"],
             "oi_change": selected["oi_change"], "volume": selected["volume"],
+            "greeks_status": "partial" if missing_greek_fields else "complete",
+            "missing_greeks": sorted(missing_greek_fields),
         },
         "entry": premium, "stop_loss": stop_loss,
         "stop_loss_points": 9.0, "target_1": target_1, "target_2": target_2,
@@ -399,9 +416,11 @@ def _best_pick_for_side(rows, spot, option_type):
         # These fields identify a tradable, liquid contract. Greeks are optional
         # for ranking and are never fabricated; each missing Greek remains None.
         core = {key: _number(row.get(key)) for key in
-                ("strike_price", "ltp", "oi", "oi_change", "volume")}
-        missing_core.update(key for key, value in core.items() if value is None)
-        if any(value is None for value in core.values()):
+                ("strike_price", "ltp", "oi", "volume")}
+        core["oi_change"] = _number(row.get("oi_change", row.get("oich", row.get("change_in_oi"))))
+        missing_core.update(key for key, value in core.items()
+                            if key != "oi_change" and value is None)
+        if any(core[key] is None for key in ("strike_price", "ltp", "oi", "volume")):
             continue
         if (core["strike_price"] <= 0 or core["ltp"] <= 0 or
                 core["oi"] <= 0 or core["volume"] <= 0):
@@ -437,7 +456,7 @@ def _best_pick_for_side(rows, spot, option_type):
         item["delta_distance"] if item["delta_distance"] is not None else float("inf"),
         item["distance_from_spot"],
         -item["volume"],
-        -item["oi_change"],
+        -(item["oi_change"] if item["oi_change"] is not None else 0.0),
     ))
     selected = pool[0]
     contract = {
@@ -462,7 +481,7 @@ def _best_pick_for_side(rows, spot, option_type):
         "greeks_status": "partial" if missing_greeks else "complete",
         "missing_greeks": missing_greeks,
         "selection_basis": [
-            "Verified live LTP, OI, OI change and volume",
+            "Verified live LTP, OI and volume; OI change is used only when supplied",
             "Preferred Delta band when available; otherwise nearest-to-ATM",
             "Missing Greeks remain unavailable and are not estimated",
         ],
