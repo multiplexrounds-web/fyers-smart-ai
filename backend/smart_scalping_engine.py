@@ -409,8 +409,7 @@ def _best_pick_for_side(rows, spot, option_type):
         greeks = {key: _number(row.get(key)) for key in
                   ("iv", "delta", "gamma", "theta", "vega")}
         delta = greeks["delta"]
-        delta_valid = (0.35 <= delta <= 0.75) if option_type == "CE" else (
-            -0.75 <= delta <= -0.35) if delta is not None else False
+        delta_valid = delta is not None and ((0.35 <= delta <= 0.75) if option_type == "CE" else (-0.75 <= delta <= -0.35))
         # Prefer the configured Delta band when available; otherwise use the
         # nearest-to-ATM contract and explicitly mark Delta unavailable.
         target_delta = 0.50 if option_type == "CE" else -0.50
