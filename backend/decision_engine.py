@@ -236,18 +236,21 @@ def _breakout_radar_context(candles):
     result = {"status": "pending", "interval": "5m", "signals": signals, "active_signal": None,
               "trade_direction": None, "reason": "Waiting for enough verified candle history."}
     if len(rows) < 22:
+        result["reason"] = f"Waiting for 22 verified 5m candles; received {len(rows)}."
+        result["candles_received"] = len(rows)
         return result
 
-    # Use 20-30 completed candles before the two latest candles as the reference range.
+    # Use 20-30 prior candles as the reference range, excluding the
+    # breakout candidate and its follow-through candle.
     reference = rows[-32:-2] if len(rows) >= 32 else rows[:-2]
     if len(reference) < 20:
+        result["reason"] = f"Waiting for 20 reference candles; received {len(reference)}."
+        result["candles_received"] = len(rows)
         return result
     resistance = max(x["high"] for x in reference)
     support = min(x["low"] for x in reference)
     avg_volumes = [x["volume"] for x in rows[-22:-2] if x["volume"] is not None and x["volume"] > 0]
-    if len(avg_volumes) != 20:
-        return result
-    average_volume = sum(avg_volumes) / 20.0
+    average_volume = sum(avg_volumes) / len(avg_volumes) if len(avg_volumes) >= 10 else None
     breakout, follow = rows[-2], rows[-1]
 
     def candle_parts(c):
@@ -261,8 +264,8 @@ def _breakout_radar_context(candles):
 
     body, upper_wick, lower_wick = candle_parts(breakout)
     follow_body, _, _ = candle_parts(follow)
-    volume_multiple = breakout["volume"] / average_volume if breakout["volume"] is not None else None
-    follow_volume_multiple = follow["volume"] / average_volume if follow["volume"] is not None else None
+    volume_multiple = breakout["volume"] / average_volume if breakout["volume"] is not None and average_volume is not None else None
+    follow_volume_multiple = follow["volume"] / average_volume if follow["volume"] is not None and average_volume is not None else None
     tolerance_up, tolerance_down = resistance * 0.0004, support * 0.0004
     active = []
 
@@ -292,7 +295,7 @@ def _breakout_radar_context(candles):
     # Trap signals are based on rejection wick and volume spike at the prior range boundary.
     trap = rows[-1]
     trap_body, trap_upper, trap_lower = candle_parts(trap)
-    trap_volume = trap["volume"] / average_volume if trap["volume"] is not None else None
+    trap_volume = trap["volume"] / average_volume if trap["volume"] is not None and average_volume is not None else None
     bull_trap = trap["high"] > resistance and trap["close"] < resistance and trap_upper >= 55 and trap_volume is not None and trap_volume >= 1.5
     bear_trap = trap["low"] < support and trap["close"] > support and trap_lower >= 55 and trap_volume is not None and trap_volume >= 1.5
     if bull_trap:
@@ -326,10 +329,13 @@ def _breakout_radar_context(candles):
                                  "risk_points": round(risk_points, 2), "target": round(entry + (2.0 * risk_points), 2),
                                  "target_multiple": "2R", "target_status": "ready", "target_reason": "Target set at 2R."}
     else:
-        result.update(status="scanning", reason="No signal currently meets all defined confirmation rules.")
+        reason = ("Verified volume is unavailable or insufficient for confirmation; price levels are shown but no breakout/trap is confirmed."
+                  if average_volume is None or breakout["volume"] is None or follow["volume"] is None
+                  else "No signal currently meets all defined confirmation rules.")
+        result.update(status="scanning", reason=reason)
     result.update({
         "signals": signals, "trade_opportunity": trade_opportunity, "resistance": round(resistance, 2), "support": round(support, 2),
-        "average_volume": round(average_volume, 2), "volume_multiple": round(volume_multiple, 2) if volume_multiple is not None else None,
+        "average_volume": round(average_volume, 2) if average_volume is not None else None, "volume_multiple": round(volume_multiple, 2) if volume_multiple is not None else None,
         "body_percent": round(body, 2), "upper_wick_percent": round(upper_wick, 2),
         "lower_wick_percent": round(lower_wick, 2), "current_price": round(follow["close"], 2),
     })
