@@ -13,6 +13,7 @@ on:
       - feature/fix-next-candle-neutral-scoring
       - fix/smart-scalping-snapshot-diagnostics
       - restore/build-257-baseline-2026-12-14
+      - fix/combine-build266-websocket-switch-ai-radar-verdict
 
 jobs:
   build:
