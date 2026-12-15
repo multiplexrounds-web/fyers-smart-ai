@@ -59,9 +59,9 @@ async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStr
  const pcr=Number(optionChain?.summary?.pcr);
  const risk=Number(ai.risk_score);
  const quoteRows=Array.isArray(quotes?.quotes)?quotes.quotes:[];
- const usable=quoteRows.filter(q=>valid(q.change_percent));
- const sentimentUp=usable.filter(q=>Number(q.change_percent)>0).length;
- const sentimentDown=usable.filter(q=>Number(q.change_percent)<0).length;
+ const usable=quoteRows.reduce((stats,q)=>{if(valid(q?.change_percent)){stats.length++;const change=Number(q.change_percent);if(change>0)stats.up++;else if(change<0)stats.down++;}return stats;},{length:0,up:0,down:0});
+ const sentimentUp=usable.up;
+ const sentimentDown=usable.down;
  const sentimentLabel=usable.length?(sentimentUp/usable.length>=0.6?'BULLISH':sentimentDown/usable.length>=0.6?'BEARISH':'NEUTRAL'):'WAITING';
  const spot=Number(optionChain?.underlying_value);
  const atmStrike=chainLive&&Number.isFinite(spot)?rows.reduce((best,row)=>Math.abs(Number(row.strike_price)-spot)<Math.abs(Number(best.strike_price)-spot)?row:best,rows[0])?.strike_price:null;
@@ -351,9 +351,9 @@ export default function App(){
  const trendStability=emaSpread===null?null:Math.max(0,Math.min(100,Math.round(100-emaSpread*200)));
  const momentumScore=aiReady&&Number.isFinite(Number(analysisIndicators.rsi14))?Math.round(Math.min(100,Math.abs(Number(analysisIndicators.rsi14)-50)*2)):null;
  const aiValue=(value)=>value===undefined||value===null?'--':String(value);
- const breadthQuotes=Object.values(marketQuotes||{}).filter(q=>q&&Number.isFinite(Number(q.change_percent)));
- const breadthUp=breadthQuotes.filter(q=>Number(q.change_percent)>0).length;
- const breadthDown=breadthQuotes.filter(q=>Number(q.change_percent)<0).length;
+ const breadthQuotes=Object.values(marketQuotes||{}).reduce((stats,q)=>{if(q&&Number.isFinite(Number(q.change_percent))){stats.length++;const change=Number(q.change_percent);if(change>0)stats.up++;else if(change<0)stats.down++;}return stats;},{length:0,up:0,down:0});
+ const breadthUp=breadthQuotes.up;
+ const breadthDown=breadthQuotes.down;
  const sentimentBull=breadthQuotes.length?Math.round(breadthUp/breadthQuotes.length*100):0;
  const sentimentBear=breadthQuotes.length?Math.round(breadthDown/breadthQuotes.length*100):0;
  const sentimentReady=quoteStatus==='live'&&breadthQuotes.length>0;
