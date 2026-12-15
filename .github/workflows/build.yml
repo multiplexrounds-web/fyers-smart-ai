@@ -20,6 +20,7 @@ on:
       - fix/vgrow-shared-indicator-calculations
       - fix/vgrow-load-reduction-stage3-memoized-ai
       - fix/vgrow-load-reduction-stage4-chart-bars
+      - fix/vgrow-home-index-subscription-ws-connect
 
 jobs:
   build:
