@@ -370,10 +370,10 @@ export default function App(){
   const verdictColor=centralMarketVerdict?.direction==='BULLISH'?'#20C779':centralMarketVerdict?.direction==='BEARISH'?'#F06B72':accent;
   const verdictPill=(label,item)=>({label,score:item?.score,labelText:item?.label||'PENDING',color:item?.label==='BULLISH'||item?.label==='ABOVE'||item?.label==='BULLISH SYNC'||item?.label==='BEAR TRAP BOUNCE'?'#20C779':item?.label==='BEARISH'||item?.label==='BELOW'||item?.label==='BEARISH SYNC'||item?.label==='BULL TRAP ALERT'?'#F06B72':'#F4B942'});
   const centralBreakoutRadar=centralDecision?.tool_contexts?.breakout_radar||null;
-  const radarDisplayStatus=centralBreakoutRadar?.status==='active'?'active':centralBreakoutRadar?.status==='scanning'?'checked':'pending';
-  const radarSignals=centralBreakoutRadar?.signals||[];
-  const radarActiveSignal=centralBreakoutRadar?.active_signal||null;
-  const radarTradeOpportunity=centralBreakoutRadar?.trade_opportunity||null;
+  const radarDisplayStatus=breakoutRadar?.status==='active'?'active':breakoutRadar?.status==='checked'?'checked':'pending';
+  const radarSignals=breakoutRadar?.signals||[];
+  const radarActiveSignal=breakoutRadar?.active_signal||null;
+  const radarTradeOpportunity=breakoutRadar?.trade_opportunity||null;
   const centralLiquidity=centralDecision?.tool_contexts?.liquidity||null;
   const liquidityStrength=centralLiquidity?.strength!==null&&centralLiquidity?.strength!==undefined&&Number.isFinite(Number(centralLiquidity.strength))?Number(centralLiquidity.strength):null;
   const liquidityAngle=liquidityStrength===null?0:(liquidityStrength*180/100)-90;
@@ -771,31 +771,32 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
     <Line x1="48" y1="146" x2="272" y2="146" stroke={accent+'70'} strokeWidth="1.2"/>
     <Line x1="160" y1="34" x2="160" y2="258" stroke={accent+'70'} strokeWidth="1.2"/>
     <Line x1="160" y1="146" x2={radarActiveSignal==='REAL BREAKOUT'?160-78:radarActiveSignal==='BULL TRAP'?160+78:radarActiveSignal==='FAKE BREAKOUT'?160-78:radarActiveSignal==='BEARISH TRAP'?160+78:160} y2={radarActiveSignal==='REAL BREAKOUT'?146-78:radarActiveSignal==='BULL TRAP'?146-78:radarActiveSignal==='FAKE BREAKOUT'?146+78:radarActiveSignal==='BEARISH TRAP'?146+78:146} stroke={radarActiveSignal?'#21B987':accent} strokeWidth="3" opacity={radarActiveSignal?0.9:0.25}/>
-<Circle cx={radarSignals[0]?.confidence===null||radarSignals[0]?.confidence===undefined?88:160-((100-Math.max(0,Math.min(100,radarSignals[0].confidence)))*0.78+20)*0.707} cy={radarSignals[0]?.confidence===null||radarSignals[0]?.confidence===undefined?74:146-((100-Math.max(0,Math.min(100,radarSignals[0].confidence)))*0.78+20)*0.707} r={radarSignals[0]?.active?15:8} fill="#20B879" opacity="0.95"/>
-    {radarSignals[0]?.active && (<Circle cx={160-((100-radarSignals[0].confidence)*0.78+20)*0.707} cy={146-((100-radarSignals[0].confidence)*0.78+20)*0.707} r="23" stroke="#20B879" strokeWidth="3" fill="none"/>)}
-    <Circle cx={radarSignals[1]?.confidence===null||radarSignals[1]?.confidence===undefined?108:160-((100-Math.max(0,Math.min(100,radarSignals[1].confidence)))*0.78+20)*0.707} cy={radarSignals[1]?.confidence===null||radarSignals[1]?.confidence===undefined?218:146+((100-Math.max(0,Math.min(100,radarSignals[1].confidence)))*0.78+20)*0.707} r={radarSignals[1]?.active?15:8} fill="#E5A51A"/>
-    {radarSignals[1]?.active && (<Circle cx={160-((100-radarSignals[1].confidence)*0.78+20)*0.707} cy={146+((100-radarSignals[1].confidence)*0.78+20)*0.707} r="23" stroke="#E5A51A" strokeWidth="3" fill="none"/>)}
-    <Circle cx={radarSignals[2]?.confidence===null||radarSignals[2]?.confidence===undefined?232:160+((100-Math.max(0,Math.min(100,radarSignals[2].confidence)))*0.78+20)*0.707} cy={radarSignals[2]?.confidence===null||radarSignals[2]?.confidence===undefined?74:146-((100-Math.max(0,Math.min(100,radarSignals[2].confidence)))*0.78+20)*0.707} r={radarSignals[2]?.active?15:8} fill="#E34D55"/>
-    {radarSignals[2]?.active && (<Circle cx={160+((100-radarSignals[2].confidence)*0.78+20)*0.707} cy={146-((100-radarSignals[2].confidence)*0.78+20)*0.707} r="23" stroke="#E34D55" strokeWidth="3" fill="none"/>)}
-    <Circle cx={radarSignals[3]?.confidence===null||radarSignals[3]?.confidence===undefined?232:160+((100-Math.max(0,Math.min(100,radarSignals[3].confidence)))*0.78+20)*0.707} cy={radarSignals[3]?.confidence===null||radarSignals[3]?.confidence===undefined?218:146+((100-Math.max(0,Math.min(100,radarSignals[3].confidence)))*0.78+20)*0.707} r={radarSignals[3]?.active?15:8} fill="#22B8CF"/>
-    {radarSignals[3]?.active && (<Circle cx={160+((100-radarSignals[3].confidence)*0.78+20)*0.707} cy={146+((100-radarSignals[3].confidence)*0.78+20)*0.707} r="23" stroke="#22B8CF" strokeWidth="3" fill="none"/>)}
+<Circle cx={160-78*(radarSignals[0]?.score||0)/100*0.707} cy={146-78*(radarSignals[0]?.score||0)/100*0.707} r={radarSignals[0]?.active?15:8} fill="#20B879" opacity="0.95"/>
+    {radarSignals[0]?.active && (<Circle cx={160-78*(radarSignals[0].score||0)/100*0.707} cy={146-78*(radarSignals[0].score||0)/100*0.707} r="23" stroke="#20B879" strokeWidth="3" fill="none"/>)}
+    <Circle cx={160-78*(radarSignals[1]?.score||0)/100*0.707} cy={146+78*(radarSignals[1]?.score||0)/100*0.707} r={radarSignals[1]?.active?15:8} fill="#E5A51A"/>
+    {radarSignals[1]?.active && (<Circle cx={160-78*(radarSignals[1].score||0)/100*0.707} cy={146+78*(radarSignals[1].score||0)/100*0.707} r="23" stroke="#E5A51A" strokeWidth="3" fill="none"/>)}
+    <Circle cx={160+78*(radarSignals[2]?.score||0)/100*0.707} cy={146-78*(radarSignals[2]?.score||0)/100*0.707} r={radarSignals[2]?.active?15:8} fill="#E34D55"/>
+    {radarSignals[2]?.active && (<Circle cx={160+78*(radarSignals[2].score||0)/100*0.707} cy={146-78*(radarSignals[2].score||0)/100*0.707} r="23" stroke="#E34D55" strokeWidth="3" fill="none"/>)}
+    <Circle cx={160+78*(radarSignals[3]?.score||0)/100*0.707} cy={146+78*(radarSignals[3]?.score||0)/100*0.707} r={radarSignals[3]?.active?15:8} fill="#22B8CF"/>
+    {radarSignals[3]?.active && (<Circle cx={160+78*(radarSignals[3].score||0)/100*0.707} cy={146+78*(radarSignals[3].score||0)/100*0.707} r="23" stroke="#22B8CF" strokeWidth="3" fill="none"/>)}
     <SvgText x="160" y="18" fill={muted} fontSize="10" textAnchor="middle">0</SvgText><SvgText x="285" y="150" fill={muted} fontSize="10" textAnchor="middle">90</SvgText><SvgText x="160" y="282" fill={muted} fontSize="10" textAnchor="middle">180</SvgText><SvgText x="34" y="150" fill={muted} fontSize="10" textAnchor="middle">270</SvgText>
     <SvgText x="8" y="48" fill="#20B879" fontSize="10" fontWeight="bold">REAL BREAKOUT</SvgText>
-    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{radarSignals[0]?.status==='ACTIVE'?(radarSignals[0].confidence+'%'): (radarSignals[0]?.status||'PENDING')}</SvgText>
+    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{(radarSignals[0]?.score??0)+'/100 • '+(radarSignals[0]?.status||'PENDING')}</SvgText>
     <SvgText x="211" y="48" fill="#E34D55" fontSize="10" fontWeight="bold">BULL TRAP</SvgText>
-    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{radarSignals[2]?.status==='ACTIVE'?(radarSignals[2].confidence+'%'): (radarSignals[2]?.status||'PENDING')}</SvgText>
+    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{(radarSignals[2]?.score??0)+'/100 • '+(radarSignals[2]?.status||'PENDING')}</SvgText>
     <SvgText x="8" y="235" fill="#E5A51A" fontSize="10" fontWeight="bold">FAKE BREAKOUT</SvgText>
-    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{radarSignals[1]?.status==='ACTIVE'?(radarSignals[1].confidence+'% RISK'): (radarSignals[1]?.status||'PENDING')}</SvgText>
+    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{(radarSignals[1]?.score??0)+'/100 • '+(radarSignals[1]?.status||'PENDING')}</SvgText>
     <SvgText x="211" y="235" fill="#22B8CF" fontSize="10" fontWeight="bold">BEARISH TRAP</SvgText>
-    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{radarSignals[3]?.status==='ACTIVE'?(radarSignals[3].confidence+'%'): (radarSignals[3]?.status||'PENDING')}</SvgText>
+    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{(radarSignals[3]?.score??0)+'/100 • '+(radarSignals[3]?.status||'PENDING')}</SvgText>
    </Svg>
   </View>
   <View style={{borderTopWidth:1,borderTopColor:accent+'35',paddingTop:10,marginTop:2}}>
    <Row label="Radar status" value={radarDisplayStatus==='active'?'ACTIVE SIGNAL':radarDisplayStatus==='checked'?'CHECKED • NO SIGNAL':'WAITING FOR VERIFIED 5M DATA'}/>
    {(breakoutRadar?.axes||[]).map(axis=><View key={'radar-axis-'+axis.label}><Row label={axis.label} value={axis.value===null?'UNAVAILABLE':axis.value+'/100 score'}/><AppText style={[s.settingDesc,{paddingLeft:8,marginTop:-3}]}>{axis.detail}</AppText></View>)}
-   <AppText style={s.settingDesc}>{centralBreakoutRadar?.reason||centralDecisionError||breakoutRadar?.note||'Waiting for verified 5-minute candle data.'}</AppText>
+   <AppText style={s.settingDesc}>{breakoutRadar?.reason||centralDecisionError||'Waiting for verified 5-minute candle data.'}</AppText>
     {radarSignals.map((signal,i)=><View key={'radar-signal-reason-'+i} style={{paddingVertical:5,borderTopWidth:1,borderTopColor:accent+'22'}}><Row label={signal.name||['REAL BREAKOUT','FAKE BREAKOUT','BULL TRAP','BEARISH TRAP'][i]} value={signal.status||'PENDING'}/><AppText style={[s.settingDesc,{paddingLeft:8}]}>{signal.reason||'Waiting for Central Engine verification.'}</AppText></View>)}
-    {centralBreakoutRadar?.diagnostics?<AppText style={s.settingDesc}>Verified candles: {centralBreakoutRadar.diagnostics.candles_received??'--'} • Reference candles: {centralBreakoutRadar.diagnostics.reference_candles??'--'} • Volume baseline: {centralBreakoutRadar.diagnostics.volume_baseline_ready?'READY':'UNAVAILABLE'}</AppText>:null}
+    {breakoutRadar?.diagnostics?<AppText style={s.settingDesc}>Completed 5m candles: {breakoutRadar.diagnostics.candles_received??'--'} / 50 • ATR(14): {breakoutRadar.diagnostics.atr_ready?'READY':'ZERO / UNAVAILABLE'} • Volume: {breakoutRadar.diagnostics.volume_baseline_ready?'READY':'UNAVAILABLE'} • PCR: {breakoutRadar.diagnostics.pcr_ready?'READY':'UNAVAILABLE'}</AppText>:null}
+   <Row label="MaxScore / SecondScore / Margin" value={breakoutRadar?.max_score!==undefined?breakoutRadar.max_score+' / '+breakoutRadar.second_score+' / '+breakoutRadar.score_margin:'--'}/>
    <Row label="Active signal" value={radarActiveSignal||'None • Standby'}/>
    <Row label="Resistance / Support" value={centralBreakoutRadar?.resistance!=null&&centralBreakoutRadar?.support!=null?Number(centralBreakoutRadar.resistance).toFixed(2)+' / '+Number(centralBreakoutRadar.support).toFixed(2):'--'}/>
    <Row label="Trade Entry" value={radarTradeOpportunity?.entry!=null?Number(radarTradeOpportunity.entry).toFixed(2):'--'}/>
