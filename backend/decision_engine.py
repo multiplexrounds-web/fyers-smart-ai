@@ -432,10 +432,15 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
             p4, trap_label = (22.0 if vwap_diff >= 0 else 3.0), "NO TRAPS DETECTED"
 
     pillar_scores = [p1, p2, p3, p4]
-    complete = all(value is not None for value in pillar_scores)
-    score = round(sum(pillar_scores)) if complete else None
-    agreement = sum(abs(value - 12.5) for value in pillar_scores) if complete else None
-    confidence = round(45 + (agreement / 50.0) * 47) if agreement is not None else None
+    pillar_names = ["oi_flow", "vwap", "mtf", "trap"]
+    available_scores = [value for value in pillar_scores if value is not None]
+    available_count = len(available_scores)
+    complete = available_count == 4
+    # A directional verdict may be shown with 3/4 verified pillars, but is
+    # explicitly marked PARTIAL and never drives a directional action bias.
+    score = round(sum(available_scores) * 4.0 / available_count) if available_count >= 3 else None
+    agreement = sum(abs(value - 12.5) for value in available_scores) if score is not None else None
+    confidence = round((45 + (agreement / (available_count * 12.5)) * 47) * (available_count / 4.0)) if agreement is not None else None
     verdict, direction, conviction = "PENDING", "PENDING", "DATA PENDING"
     if score is not None:
         if score >= 72:
@@ -448,18 +453,24 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
             verdict, direction, conviction = "MILDLY BEARISH", "BEARISH", "MODERATE BIAS"
         else:
             verdict, direction, conviction = "NEUTRAL / SIDEWAYS", "NEUTRAL", "NO CLEAR EDGE"
+        if not complete:
+            conviction = "PARTIAL • " + str(available_count) + "/4 PILLARS"
 
-    action = "⏸️ ACTION BIAS: SIDEWAYS RANGE • WAIT FOR VERIFIED DATA • PROTECT CAPITAL"
+    missing_pillars = [name for name, value in zip(pillar_names, pillar_scores) if value is None]
+    action = "⏸️ ACTION BIAS: WAIT FOR VERIFIED DATA • PROTECT CAPITAL"
     if trap_triggered or (risk_value is not None and risk_value > 75):
         action = "🚨 ACTION BIAS: HIGH TRAP / VOLATILITY • REDUCE QTY 50% • STRICT SL"
-    elif score is not None and confidence is not None and direction == "BULLISH" and confidence >= 60 and risk_value is not None and risk_value < 65:
+    elif complete and score is not None and confidence is not None and direction == "BULLISH" and confidence >= 60 and risk_value is not None and risk_value < 65:
         action = f"⚡ ACTION BIAS: BUY CALLS ON DIPS • SUPPORT AT {round(vwap) if vwap is not None else 'PENDING'} • AVOID SHORTING"
-    elif score is not None and confidence is not None and direction == "BEARISH" and confidence >= 60 and risk_value is not None and risk_value < 65:
+    elif complete and score is not None and confidence is not None and direction == "BEARISH" and confidence >= 60 and risk_value is not None and risk_value < 65:
         action = f"⚡ ACTION BIAS: BUY PUTS ON RISE • RESISTANCE AT {round(vwap) if vwap is not None else 'PENDING'} • AVOID LONGS"
 
     return {
-        "status": "ready" if complete else "pending",
-        "score": score, "verdict": verdict, "direction": direction, "conviction": conviction,
+        "status": "ready" if complete else "partial" if score is not None else "pending",
+        "score": score, "score_label": f"{score}/100 • {available_count}/4 pillars" if score is not None else f"{available_count}/4 pillars • DATA PENDING",
+        "available_pillars": available_count, "available_points": available_count * 25,
+        "missing_pillars": missing_pillars,
+        "verdict": verdict, "direction": direction, "conviction": conviction,
         "bulls_pct": score, "bears_pct": 100 - score if score is not None else None,
         "confidence": confidence,
         "pillars": {
@@ -470,7 +481,7 @@ def _ai_market_verdict_context(indicators, tools, risk, radar):
         },
         "risk_score": round(risk_value, 2) if risk_value is not None else None,
         "action_bias": action,
-        "note": "Uses existing Central Engine snapshots only. Intraday OI change and genuine 5m/15m candle inputs are required; missing data remains pending."
+        "note": "Uses existing Central Engine snapshots only. A 3/4 pillar score is explicitly partial; directional action bias requires all 4 verified pillars. Missing source data is never fabricated."
     }
 
 def build_decision_context(indicators, market_bias, risk_score, option_pcr=None, tool_inputs=None):
