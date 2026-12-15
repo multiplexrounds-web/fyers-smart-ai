@@ -22,6 +22,9 @@ on:
       - fix/vgrow-load-reduction-stage4-chart-bars
       - fix/vgrow-home-index-subscription-ws-connect
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,6 +46,17 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Save exact installed dependency tree
+        run: |
+          npm shrinkwrap
+          if ! git diff --quiet -- npm-shrinkwrap.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add npm-shrinkwrap.json
+            git commit -m "Lock installed dependency versions for reproducible builds"
+            git push
+          fi
 
       - name: Build Android APK
         run: |
