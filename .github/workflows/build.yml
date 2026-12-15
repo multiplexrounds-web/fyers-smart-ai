@@ -1,4 +1,5 @@
 name: Build FYERS SMART AI APK
+# Chart bar memoization stage
 # Build trigger enabled for the Vgrow safe AI feature branch
 
 on:
