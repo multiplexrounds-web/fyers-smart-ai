@@ -776,18 +776,18 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
     {radarSignals[3]?.active && (<Circle cx={160+((100-radarSignals[3].confidence)*0.78+20)*0.707} cy={146+((100-radarSignals[3].confidence)*0.78+20)*0.707} r="23" stroke="#22B8CF" strokeWidth="3" fill="none"/>)}
     <SvgText x="160" y="18" fill={muted} fontSize="10" textAnchor="middle">0</SvgText><SvgText x="285" y="150" fill={muted} fontSize="10" textAnchor="middle">90</SvgText><SvgText x="160" y="282" fill={muted} fontSize="10" textAnchor="middle">180</SvgText><SvgText x="34" y="150" fill={muted} fontSize="10" textAnchor="middle">270</SvgText>
     <SvgText x="8" y="48" fill="#20B879" fontSize="10" fontWeight="bold">REAL BREAKOUT</SvgText>
-    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{radarSignals[0]?.confidence==null?'SCANNING':radarSignals[0].confidence+'%'}</SvgText>
+    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{radarSignals[0]?.status==='ACTIVE'?(radarSignals[0].confidence+'%'): (radarSignals[0]?.status||'SCANNING')}</SvgText>
     <SvgText x="211" y="48" fill="#E34D55" fontSize="10" fontWeight="bold">BULL TRAP</SvgText>
-    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{radarSignals[2]?.confidence==null?'SCANNING':radarSignals[2].confidence+'%'}</SvgText>
+    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{radarSignals[2]?.status==='ACTIVE'?(radarSignals[2].confidence+'%'): (radarSignals[2]?.status||'SCANNING')}</SvgText>
     <SvgText x="8" y="235" fill="#E5A51A" fontSize="10" fontWeight="bold">FAKE BREAKOUT</SvgText>
-    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{radarSignals[1]?.confidence==null?'SCANNING':radarSignals[1].confidence+'% RISK'}</SvgText>
+    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{radarSignals[1]?.status==='ACTIVE'?(radarSignals[1].confidence+'% RISK'): (radarSignals[1]?.status||'SCANNING')}</SvgText>
     <SvgText x="211" y="235" fill="#22B8CF" fontSize="10" fontWeight="bold">BEARISH TRAP</SvgText>
-    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{radarSignals[3]?.confidence==null?'SCANNING':radarSignals[3].confidence+'%'}</SvgText>
+    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{radarSignals[3]?.status==='ACTIVE'?(radarSignals[3].confidence+'%'): (radarSignals[3]?.status||'SCANNING')}</SvgText>
    </Svg>
   </View>
   <View style={{borderTopWidth:1,borderTopColor:accent+'35',paddingTop:10,marginTop:2}}>
    <Row label="Radar status" value={centralBreakoutRadar?.status==='active'?'ACTIVE SIGNAL':radarDisplayStatus==='scanning'?'SCANNING':'DATA PENDING'}/>
-   {(breakoutRadar?.axes||[]).map(axis=><Row key={'radar-axis-'+axis.label} label={axis.label} value={axis.value===null?'PENDING':axis.value+'/100 evidence'}/>)}
+   {(breakoutRadar?.axes||[]).map(axis=><View key={'radar-axis-'+axis.label}><Row label={axis.label} value={axis.value===null?'UNAVAILABLE':axis.value+'/100 score'}/><AppText style={[s.settingDesc,{paddingLeft:8,marginTop:-3}]}>{axis.detail}</AppText></View>)}
    <AppText style={s.settingDesc}>{centralDecisionError||centralBreakoutRadar?.reason||breakoutRadar?.note||'Scanning verified 5-minute candles; no confirmed signal yet.'}</AppText>
    <Row label="Active signal" value={radarActiveSignal||'None • Standby'}/>
    <Row label="Resistance / Support" value={centralBreakoutRadar?.resistance!=null&&centralBreakoutRadar?.support!=null?Number(centralBreakoutRadar.resistance).toFixed(2)+' / '+Number(centralBreakoutRadar.support).toFixed(2):'--'}/>
