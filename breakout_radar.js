@@ -11,7 +11,8 @@ const avg = xs => xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : null;
 function candleTime(c) {
   const raw=c?.time ?? c?.timestamp;
   if (raw===null || raw===undefined) return null;
-  const value=typeof raw==="number" ? (raw<1e12?raw*1000:raw) : Date.parse(raw);
+  const numeric=typeof raw==="string"&&raw.trim()!==""?Number(raw):null;
+  const value=typeof raw==="number" ? (raw<1e12?raw*1000:raw) : (numeric!==null&&Number.isFinite(numeric)?(numeric<1e12?numeric*1000:numeric):Date.parse(raw));
   return Number.isFinite(value) ? value : null;
 }
 function ema(values, period) {
@@ -39,7 +40,6 @@ function candleParts(c) {
   if([o,h,l,cl].some(v=>v===null)||height<=0)return {body:0,upper:0,lower:0};
   return {body:Math.abs(cl-o)/height*100,upper:(h-Math.max(o,cl))/height*100,lower:(Math.min(o,cl)-l)/height*100};
 }
-function proportional(value, threshold) { return threshold>0?clamp(value/threshold*100):0; }
 function makeSignal(name,color,score,reason) {
   return {name,color,status:"CHECKED",confidence:round(score),score:round(score),active:false,reason};
 }
