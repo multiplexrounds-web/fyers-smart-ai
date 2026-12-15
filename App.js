@@ -781,13 +781,13 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
     {radarSignals[3]?.active && (<Circle cx={160+78*(radarSignals[3].score||0)/100*0.707} cy={146+78*(radarSignals[3].score||0)/100*0.707} r="23" stroke="#22B8CF" strokeWidth="3" fill="none"/>)}
     <SvgText x="160" y="18" fill={muted} fontSize="10" textAnchor="middle">0</SvgText><SvgText x="285" y="150" fill={muted} fontSize="10" textAnchor="middle">90</SvgText><SvgText x="160" y="282" fill={muted} fontSize="10" textAnchor="middle">180</SvgText><SvgText x="34" y="150" fill={muted} fontSize="10" textAnchor="middle">270</SvgText>
     <SvgText x="8" y="48" fill="#20B879" fontSize="10" fontWeight="bold">REAL BREAKOUT</SvgText>
-    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{radarSignals[0]?.status==='ACTIVE'?(radarSignals[0].confidence+'%'): (radarSignals[0]?.status||'PENDING')}</SvgText>
+    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{(radarSignals[0]?.score??0)+'/100 • '+(radarSignals[0]?.status||'PENDING')}</SvgText>
     <SvgText x="211" y="48" fill="#E34D55" fontSize="10" fontWeight="bold">BULL TRAP</SvgText>
-    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{radarSignals[2]?.status==='ACTIVE'?(radarSignals[2].confidence+'%'): (radarSignals[2]?.status||'PENDING')}</SvgText>
+    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{(radarSignals[2]?.score??0)+'/100 • '+(radarSignals[2]?.status||'PENDING')}</SvgText>
     <SvgText x="8" y="235" fill="#E5A51A" fontSize="10" fontWeight="bold">FAKE BREAKOUT</SvgText>
-    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{radarSignals[1]?.status==='ACTIVE'?(radarSignals[1].confidence+'% RISK'): (radarSignals[1]?.status||'PENDING')}</SvgText>
+    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{(radarSignals[1]?.score??0)+'/100 • '+(radarSignals[1]?.status||'PENDING')}</SvgText>
     <SvgText x="211" y="235" fill="#22B8CF" fontSize="10" fontWeight="bold">BEARISH TRAP</SvgText>
-    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{radarSignals[3]?.status==='ACTIVE'?(radarSignals[3].confidence+'%'): (radarSignals[3]?.status||'PENDING')}</SvgText>
+    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{(radarSignals[3]?.score??0)+'/100 • '+(radarSignals[3]?.status||'PENDING')}</SvgText>
    </Svg>
   </View>
   <View style={{borderTopWidth:1,borderTopColor:accent+'35',paddingTop:10,marginTop:2}}>
@@ -796,6 +796,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <AppText style={s.settingDesc}>{breakoutRadar?.reason||centralDecisionError||'Waiting for verified 5-minute candle data.'}</AppText>
     {radarSignals.map((signal,i)=><View key={'radar-signal-reason-'+i} style={{paddingVertical:5,borderTopWidth:1,borderTopColor:accent+'22'}}><Row label={signal.name||['REAL BREAKOUT','FAKE BREAKOUT','BULL TRAP','BEARISH TRAP'][i]} value={signal.status||'PENDING'}/><AppText style={[s.settingDesc,{paddingLeft:8}]}>{signal.reason||'Waiting for Central Engine verification.'}</AppText></View>)}
     {breakoutRadar?.diagnostics?<AppText style={s.settingDesc}>Completed 5m candles: {breakoutRadar.diagnostics.candles_received??'--'} / 50 • ATR(14): {breakoutRadar.diagnostics.atr_ready?'READY':'ZERO / UNAVAILABLE'} • Volume: {breakoutRadar.diagnostics.volume_baseline_ready?'READY':'UNAVAILABLE'} • PCR: {breakoutRadar.diagnostics.pcr_ready?'READY':'UNAVAILABLE'}</AppText>:null}
+   <Row label="MaxScore / SecondScore / Margin" value={breakoutRadar?.max_score!==undefined?breakoutRadar.max_score+' / '+breakoutRadar.second_score+' / '+breakoutRadar.score_margin:'--'}/>
    <Row label="Active signal" value={radarActiveSignal||'None • Standby'}/>
    <Row label="Resistance / Support" value={centralBreakoutRadar?.resistance!=null&&centralBreakoutRadar?.support!=null?Number(centralBreakoutRadar.resistance).toFixed(2)+' / '+Number(centralBreakoutRadar.support).toFixed(2):'--'}/>
    <Row label="Trade Entry" value={radarTradeOpportunity?.entry!=null?Number(radarTradeOpportunity.entry).toFixed(2):'--'}/>
