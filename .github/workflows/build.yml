@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - recovery/build-293-from-292
+      - feature/ai-breakout-radar-core
       - feature/live-option-chain-independent-stream
       - feature/standalone-option-chain-service
       - feature/vgrow-safe-ai-integration-batch
