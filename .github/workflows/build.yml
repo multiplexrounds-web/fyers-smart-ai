@@ -1,12 +1,12 @@
 name: Build FYERS SMART AI APK
-# Chart bar memoization stage
-# Build trigger enabled for the Vgrow safe AI feature branch
+# Recovery build from the verified Build 292 source baseline
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+      - recovery/build-293-from-292
       - feature/live-option-chain-independent-stream
       - feature/standalone-option-chain-service
       - feature/vgrow-safe-ai-integration-batch
@@ -46,7 +46,6 @@ jobs:
 
       - name: Build Android APK
         run: |
-          npx expo install --fix
           npx expo prebuild --platform android
           cd android
           chmod +x gradlew
