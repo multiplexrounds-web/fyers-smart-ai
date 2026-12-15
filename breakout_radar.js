@@ -27,15 +27,15 @@ export function buildBreakoutRadar({ indicators = {}, optionChain = null, option
   const centralBreakoutReady=centralDecision?.status==="ready"&&centralBreakout?.status&&centralBreakout.status!=="PENDING";
   const breakScore=centralBreakoutReady?(centralBreakout.status==="BREAKOUT"?100:centralBreakout.status==="BREAKDOWN"?0:50):(breakout?.score===null||breakout?.score===undefined?null:Math.max(0,Math.min(100,Number(breakout.score))));
   const axes=[
-    {label:"Trend",value:Math.round(trend)},
-    {label:"Momentum",value:Math.round(momentum)},
-    {label:"VWAP",value:Math.round(vwapScore)},
-    {label:"Volume",value:volumeScore===null?null:Math.round(volumeScore)},
-    {label:"Option OI / PCR",value:oiScore===null?null:Math.round(oiScore)},
-    {label:"Break strength",value:breakScore===null?null:Math.round(breakScore)}
+    {label:"Trend bias",value:Math.round(trend),detail:centralTrendReady?"Central Engine trend: "+centralTrend.signal:(ema20!==null&&ema50!==null?"EMA20 "+(ema20>ema50?"above":"below")+" EMA50":rsi!==null?"RSI-based fallback":"EMA/RSI unavailable")},
+    {label:"Momentum bias",value:Math.round(momentum),detail:macd!==null&&signal!==null?"MACD "+(macd>signal?"above":"below")+" signal line":rsi!==null?"RSI-based fallback":"MACD/RSI unavailable"},
+    {label:"VWAP position",value:Math.round(vwapScore),detail:price!==null&&vwap!==null?"Price "+(price>vwap?"above":price<vwap?"below":"at")+" VWAP":"Price or VWAP unavailable"},
+    {label:"Relative volume",value:volumeScore===null?null:Math.round(volumeScore),detail:volumeRatio===null?"Current/average volume unavailable":volumeRatio.toFixed(2)+"x vs prior 20 candles; 1.5x maps to 100"},
+    {label:"OI / PCR tilt",value:oiScore===null?null:Math.round(oiScore),detail:oiReady&&pcr!==null?"Aggregate PCR "+pcr.toFixed(2)+"; directional tilt only":"Live aggregate call/put OI or PCR unavailable"},
+    {label:"Breakout state",value:breakScore===null?null:Math.round(breakScore),detail:centralBreakoutReady?"Central breakout state: "+centralBreakout.status:(breakScore===null?"No breakout score available":"Local breakout heuristic; no central confirmation")}
   ];
   const available=axes.filter(x=>x.value!==null);
   return {axes,availableCount:available.length,overall:available.length?Math.round(available.reduce((s,x)=>s+x.value,0)/available.length):null,
     status:available.length>=3?"READY":"PARTIAL",
-    note:"Radar values are heuristic evidence scores, not breakout probabilities, trade recommendations, or measured accuracy."};
+    note:"Scores describe directional/condition evidence only; they are not probabilities, accuracy estimates, or trade recommendations."};
 }
