@@ -89,8 +89,9 @@ export function buildBreakoutRadar({ indicators = {}, optionChain = null, option
     return matched.reduce((s,r)=>s+Math.max(0,n(r.oi_change)||0),0);
   };
   const callWriting=writing("CE"),putWriting=writing("PE"),writingTotal=callWriting+putWriting;
-  const callWriteScore=writingTotal>0?clamp(callWriting/writingTotal*100):0;
-  const putWriteScore=writingTotal>0?clamp(putWriting/writingTotal*100):0;
+  const callWriteScore=writingTotal>0?clamp(callWriting/writingTotal*100):null;
+  const putWriteScore=writingTotal>0?clamp(putWriting/writingTotal*100):null;
+  const writingPriceChangeAvailable=rowsOI.some(r=>n(r.change??r.ltp_change)!==null);
   const realCandidate=rows[rows.length-2],follow=rows[rows.length-1],reference=rows.slice(-22,-2);
   const resistance=Math.max(...reference.map(c=>n(c.high))),support=Math.min(...reference.map(c=>n(c.low)));
   const realParts=candleParts(realCandidate),realBase=avg(reference.map(c=>n(c.volume)).filter(v=>v!==null&&v>0));
@@ -119,8 +120,13 @@ export function buildBreakoutRadar({ indicators = {}, optionChain = null, option
   const fakeVolume=clamp((45-trapVolScore)/45*100);
   const bearishMomentum=100-momentumScore;
   const bullishMomentum=momentumScore;
-  const bullWritingPCR=(callWriteScore+clamp((50-pcrScore)/50*100))/2;
-  const bearWritingPCR=(putWriteScore+clamp(pcrScore/60*100))/2;
+  const bullPcrTilt=clamp((50-pcrScore)/50*100);
+  const bearPcrTilt=clamp(pcrScore/60*100);
+  // The current read-only chain snapshot has OI change and LTP, but no verified
+  // LTP-change field. Missing price-change must not be treated as zero writing.
+  // Until both are present, use the available PCR tilt without inventing writing.
+  const bullWritingPCR=callWriteScore===null?bullPcrTilt:(callWriteScore+bullPcrTilt)/2;
+  const bearWritingPCR=putWriteScore===null?bearPcrTilt:(putWriteScore+bearPcrTilt)/2;
   const bullScore=bullPrice*.35+bullWick*.20+lowVolume*.15+bullWritingPCR*.20+bearishMomentum*.10;
   const bearScore=bearPrice*.35+bearWick*.20+bearWritingPCR*.25+clamp((momentumScore-50)/50*100)*.20;
   const fakeUp=realCandidate.high>resistance&&realCandidate.close<=resistance&&follow.close<=resistance;
@@ -148,5 +154,5 @@ export function buildBreakoutRadar({ indicators = {}, optionChain = null, option
     {label:"Relative volume",value:round(volumeScore),detail:rvol===null?"Volume baseline unavailable":rvol.toFixed(2)+"x vs prior 20 completed candles; 1.5x maps to 100."},
     {label:"OI / PCR tilt",value:round(pcrScore),detail:pcr===null?"Live PCR unavailable":"PCR "+pcr.toFixed(2)+"; 0.50–1.50 maps to 0–100."}
   ];
-  return {axes,signals,availableCount:5,overall:round((trendScore+momentumScore+vwapScore+volumeScore+pcrScore)/5),status,active_signal:activeSignal,trade_opportunity:null,reason,max_score:round(max.score),second_score:round(second.score),score_margin:margin,note:"Scores are evidence-strength measures, not probabilities, accuracy estimates or trade recommendations.",diagnostics:{candles_received:completed.length,minimum_candles:50,reference_candles:reference.length,atr14:atr,atr_ready:atrReady,volume_baseline_ready:realRvol!==null&&trapRvol!==null,pcr_ready:oiLive,real_breakout_direction:direction,guardrail_max_score:75,guardrail_min_margin:15}};
+  return {axes,signals,availableCount:5,overall:round((trendScore+momentumScore+vwapScore+volumeScore+pcrScore)/5),status,active_signal:activeSignal,trade_opportunity:null,reason,max_score:round(max.score),second_score:round(second.score),score_margin:margin,note:"Scores are evidence-strength measures, not probabilities, accuracy estimates or trade recommendations.",diagnostics:{candles_received:completed.length,minimum_candles:50,reference_candles:reference.length,atr14:atr,atr_ready:atrReady,volume_baseline_ready:realRvol!==null&&trapRvol!==null,pcr_ready:oiLive,oi_writing_price_change_available:writingPriceChangeAvailable,real_breakout_direction:direction,guardrail_max_score:75,guardrail_min_margin:15}};
 }
