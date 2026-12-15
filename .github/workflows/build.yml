@@ -17,6 +17,7 @@ on:
       - fix/vgrow-ai-5m-15m-diagnostics
       - fix/vgrow-load-reduction-safe-rest
       - fix/vgrow-shared-indicator-calculations
+      - fix/vgrow-load-reduction-stage3-memoized-ai
 
 jobs:
   build:
