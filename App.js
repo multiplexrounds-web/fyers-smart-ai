@@ -370,7 +370,7 @@ export default function App(){
   const verdictColor=centralMarketVerdict?.direction==='BULLISH'?'#20C779':centralMarketVerdict?.direction==='BEARISH'?'#F06B72':accent;
   const verdictPill=(label,item)=>({label,score:item?.score,labelText:item?.label||'PENDING',color:item?.label==='BULLISH'||item?.label==='ABOVE'||item?.label==='BULLISH SYNC'||item?.label==='BEAR TRAP BOUNCE'?'#20C779':item?.label==='BEARISH'||item?.label==='BELOW'||item?.label==='BEARISH SYNC'||item?.label==='BULL TRAP ALERT'?'#F06B72':'#F4B942'});
   const centralBreakoutRadar=centralDecision?.tool_contexts?.breakout_radar||null;
-  const radarDisplayStatus=centralBreakoutRadar?.status||(breakoutRadar?.availableCount>=3?'scanning':'pending');
+  const radarDisplayStatus=centralBreakoutRadar?.status==='active'?'active':centralBreakoutRadar?.status==='scanning'?'checked':'pending';
   const radarSignals=centralBreakoutRadar?.signals||[];
   const radarActiveSignal=centralBreakoutRadar?.active_signal||null;
   const radarTradeOpportunity=centralBreakoutRadar?.trade_opportunity||null;
@@ -760,7 +760,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <AppText style={[s.settingDesc,{marginTop:8}]}>Results are calculated by SCandle Engine from supplied 5M OHLCV history using candle body/wicks, EMA/VWAP trend, RVOL, RSI and ADX. No separate feed or WebSocket is used.</AppText>
   </Card>
   <Card title={t.sentiment}><View style={s.split}><AppText style={s.rowLabel}>MARKET SENTIMENT</AppText><AppText style={[s.value,{color:centralSentimentLabel==='BULLISH'?green:centralSentimentLabel==='BEARISH'?'#F06B72':accent}]}>{centralSentimentLabel}</AppText></View><View style={{flexDirection:'row',height:9,borderRadius:8,overflow:'hidden',marginTop:9}}><View style={{width:sentimentBull+'%',backgroundColor:green}}/><View style={{flex:1,backgroundColor:'#F06B72'}}/></View><View style={s.split}><AppText style={s.settingDesc}>Bullish {sentimentReady?sentimentBull+'%':'--'}</AppText><AppText style={s.settingDesc}>Bearish {sentimentReady?sentimentBear+'%':'--'}</AppText></View><AppText style={s.settingDesc}>{sentimentReady?breadthQuotes.length+' live indices • based on FYERS price change':'Waiting for verified live index quotes.'}</AppText></Card>
- <Card title="AI BREAKOUT RADAR" extra={<AppText style={centralBreakoutRadar?.status==='active'?s.green:s.accent}>{centralBreakoutRadar?.status==='active'?'● CONFIRMED':radarDisplayStatus==='scanning'?'● SCANNING':'● DATA PENDING'}</AppText>}>
+ <Card title="AI BREAKOUT RADAR" extra={<AppText style={radarDisplayStatus==='active'?s.green:s.accent}>{radarDisplayStatus==='active'?'● CONFIRMED':radarDisplayStatus==='checked'?'● CHECKED • NO SIGNAL':'● WAITING FOR DATA'}</AppText>}>
   <AppText style={[s.settingDesc,{marginBottom:4}]}>Radar Scan • {selectedIndex} • 5m Central Engine candles</AppText>
   <View style={{alignItems:'center',justifyContent:'center',paddingVertical:4}}>
    <Svg width="100%" height={292} viewBox="0 0 320 292">
@@ -781,19 +781,21 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
     {radarSignals[3]?.active && (<Circle cx={160+((100-radarSignals[3].confidence)*0.78+20)*0.707} cy={146+((100-radarSignals[3].confidence)*0.78+20)*0.707} r="23" stroke="#22B8CF" strokeWidth="3" fill="none"/>)}
     <SvgText x="160" y="18" fill={muted} fontSize="10" textAnchor="middle">0</SvgText><SvgText x="285" y="150" fill={muted} fontSize="10" textAnchor="middle">90</SvgText><SvgText x="160" y="282" fill={muted} fontSize="10" textAnchor="middle">180</SvgText><SvgText x="34" y="150" fill={muted} fontSize="10" textAnchor="middle">270</SvgText>
     <SvgText x="8" y="48" fill="#20B879" fontSize="10" fontWeight="bold">REAL BREAKOUT</SvgText>
-    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{radarSignals[0]?.status==='ACTIVE'?(radarSignals[0].confidence+'%'): (radarSignals[0]?.status||'SCANNING')}</SvgText>
+    <SvgText x="8" y="61" fill="#20B879" fontSize="10">{radarSignals[0]?.status==='ACTIVE'?(radarSignals[0].confidence+'%'): (radarSignals[0]?.status||'PENDING')}</SvgText>
     <SvgText x="211" y="48" fill="#E34D55" fontSize="10" fontWeight="bold">BULL TRAP</SvgText>
-    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{radarSignals[2]?.status==='ACTIVE'?(radarSignals[2].confidence+'%'): (radarSignals[2]?.status||'SCANNING')}</SvgText>
+    <SvgText x="211" y="61" fill="#E34D55" fontSize="10">{radarSignals[2]?.status==='ACTIVE'?(radarSignals[2].confidence+'%'): (radarSignals[2]?.status||'PENDING')}</SvgText>
     <SvgText x="8" y="235" fill="#E5A51A" fontSize="10" fontWeight="bold">FAKE BREAKOUT</SvgText>
-    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{radarSignals[1]?.status==='ACTIVE'?(radarSignals[1].confidence+'% RISK'): (radarSignals[1]?.status||'SCANNING')}</SvgText>
+    <SvgText x="8" y="248" fill="#E5A51A" fontSize="10">{radarSignals[1]?.status==='ACTIVE'?(radarSignals[1].confidence+'% RISK'): (radarSignals[1]?.status||'PENDING')}</SvgText>
     <SvgText x="211" y="235" fill="#22B8CF" fontSize="10" fontWeight="bold">BEARISH TRAP</SvgText>
-    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{radarSignals[3]?.status==='ACTIVE'?(radarSignals[3].confidence+'%'): (radarSignals[3]?.status||'SCANNING')}</SvgText>
+    <SvgText x="211" y="248" fill="#22B8CF" fontSize="10">{radarSignals[3]?.status==='ACTIVE'?(radarSignals[3].confidence+'%'): (radarSignals[3]?.status||'PENDING')}</SvgText>
    </Svg>
   </View>
   <View style={{borderTopWidth:1,borderTopColor:accent+'35',paddingTop:10,marginTop:2}}>
-   <Row label="Radar status" value={centralBreakoutRadar?.status==='active'?'ACTIVE SIGNAL':radarDisplayStatus==='scanning'?'SCANNING':'DATA PENDING'}/>
+   <Row label="Radar status" value={radarDisplayStatus==='active'?'ACTIVE SIGNAL':radarDisplayStatus==='checked'?'CHECKED • NO SIGNAL':'WAITING FOR VERIFIED 5M DATA'}/>
    {(breakoutRadar?.axes||[]).map(axis=><View key={'radar-axis-'+axis.label}><Row label={axis.label} value={axis.value===null?'UNAVAILABLE':axis.value+'/100 score'}/><AppText style={[s.settingDesc,{paddingLeft:8,marginTop:-3}]}>{axis.detail}</AppText></View>)}
-   <AppText style={s.settingDesc}>{centralDecisionError||centralBreakoutRadar?.reason||breakoutRadar?.note||'Scanning verified 5-minute candles; no confirmed signal yet.'}</AppText>
+   <AppText style={s.settingDesc}>{centralBreakoutRadar?.reason||centralDecisionError||breakoutRadar?.note||'Waiting for verified 5-minute candle data.'}</AppText>
+    {radarSignals.map((signal,i)=><View key={'radar-signal-reason-'+i} style={{paddingVertical:5,borderTopWidth:1,borderTopColor:accent+'22'}}><Row label={signal.name||['REAL BREAKOUT','FAKE BREAKOUT','BULL TRAP','BEARISH TRAP'][i]} value={signal.status||'PENDING'}/><AppText style={[s.settingDesc,{paddingLeft:8}]}>{signal.reason||'Waiting for Central Engine verification.'}</AppText></View>)}
+    {centralBreakoutRadar?.diagnostics?<AppText style={s.settingDesc}>Verified candles: {centralBreakoutRadar.diagnostics.candles_received??'--'} • Reference candles: {centralBreakoutRadar.diagnostics.reference_candles??'--'} • Volume baseline: {centralBreakoutRadar.diagnostics.volume_baseline_ready?'READY':'UNAVAILABLE'}</AppText>:null}
    <Row label="Active signal" value={radarActiveSignal||'None • Standby'}/>
    <Row label="Resistance / Support" value={centralBreakoutRadar?.resistance!=null&&centralBreakoutRadar?.support!=null?Number(centralBreakoutRadar.resistance).toFixed(2)+' / '+Number(centralBreakoutRadar.support).toFixed(2):'--'}/>
    <Row label="Trade Entry" value={radarTradeOpportunity?.entry!=null?Number(radarTradeOpportunity.entry).toFixed(2):'--'}/>
