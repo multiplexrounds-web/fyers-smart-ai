@@ -430,6 +430,7 @@ export default function App(){
   let socket=null;
   let retryTimer=null;
   let watchdogTimer=null;
+  let connectionTimeout=null;
   let reconnecting=false;
   let currentAppState=AppState.currentState||'active';
   let lastTickAt=Date.now();
@@ -445,6 +446,7 @@ export default function App(){
   const forceReconnect=()=>{
    if(!active||currentAppState!=='active'||reconnecting)return;
    reconnecting=true;
+   if(connectionTimeout){clearTimeout(connectionTimeout);connectionTimeout=null;}
    const previousSocket=socket;
    socket=null;
    if(previousSocket){
@@ -468,7 +470,8 @@ export default function App(){
    try{
     const candidate=new WebSocket('wss://fyers-smart-ai-1.onrender.com/ws/market');
     socket=candidate;
-    candidate.onopen=()=>{if(active&&socket===candidate){marketSocketRef.current=candidate;sendIndexSubscriptions(indexSubscriptionRef.current);}};
+    connectionTimeout=setTimeout(()=>{if(active&&socket===candidate&&candidate.readyState===WebSocket.CONNECTING){setStreamStatus('timeout');forceReconnect();}},12000);
+    candidate.onopen=()=>{if(active&&socket===candidate){if(connectionTimeout){clearTimeout(connectionTimeout);connectionTimeout=null;}marketSocketRef.current=candidate;setStreamStatus('connected');sendIndexSubscriptions(indexSubscriptionRef.current);}};
     candidate.onmessage=(event)=>{
      if(!active||socket!==candidate)return;
      try{
@@ -480,6 +483,7 @@ export default function App(){
         forceReconnect();
         return;
        }
+       if(status==='connecting'){setStreamStatus(previous=>previous==='connected'?'connected':message.status||'connecting');return;}
        setStreamStatus(message.status||'connecting');
        return;
       }
@@ -513,6 +517,7 @@ export default function App(){
      }
     };
     candidate.onclose=()=>{
+     if(connectionTimeout){clearTimeout(connectionTimeout);connectionTimeout=null;}
      if(active&&socket===candidate){
       socket=null;
       if(marketSocketRef.current===candidate)marketSocketRef.current=null;
@@ -541,6 +546,7 @@ export default function App(){
    active=false;
    if(retryTimer)clearTimeout(retryTimer);
    if(watchdogTimer)clearInterval(watchdogTimer);
+   if(connectionTimeout){clearTimeout(connectionTimeout);connectionTimeout=null;}
    appStateSubscription.remove();
    if(socket){
     if(marketSocketRef.current===socket)marketSocketRef.current=null;
@@ -723,7 +729,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   </View>
  </View>;
  const content=page==='home'?<>
-  <Card title={t.market} extra={<View style={{alignItems:'flex-end'}}><Animated.Text style={{fontSize:11*fontScale,fontFamily:FONT_FAMILY_MAP[selectedFont]||'sans-serif',fontWeight:'900',color:'#FF3030',opacity:livePulse}}>● {quoteStatus==='live'?'FYERS LIVE':quoteStatus==='error'?'FEED UNAVAILABLE':'WAITING FOR DATA'}</Animated.Text><View style={{flexDirection:'row',alignItems:'center',gap:6,marginTop:3}}><Animated.Text style={{fontSize:9*fontScale,fontFamily:FONT_FAMILY_MAP[selectedFont]||'sans-serif',fontWeight:'800',color:webSocketEnabled?'#FF3030':'#8A9290',opacity:webSocketEnabled?livePulse:1}}>● WebSocket: {webSocketEnabled?String(streamStatus).toUpperCase():'OFF'}</Animated.Text><Switch value={webSocketEnabled} onValueChange={toggleWebSocket} trackColor={{false:'#555B58',true:'#167A43'}} thumbColor={webSocketEnabled?'#39FF14':'#D5DAD7'} /></View></View>}><View style={s.marketGrid}>{HOME_MARKET_INDICES.map((x,i)=>{const q=marketQuotes[x];const key=x==='NIFTY 50'?'NIFTY':x==='BANK NIFTY'?'BANKNIFTY':x;return <View key={x} style={[s.marketCard,{borderColor:selectedIndex===key?accent:accent+'35'},i===3?{width:'100%'}:null]}><AppText style={s.marketName}>{x}</AppText><AppText style={s.marketValue}>{q&&q.last_price!=null?Number(q.last_price).toFixed(2):'--'}</AppText><AppText style={s.marketChange}>{q?((Number(q.change)>=0?'+':'')+Number(q.change||0).toFixed(2)+' ('+Number(q.change_percent||0).toFixed(2)+'%)'):'No verified quote available'}</AppText></View>})}</View></Card>
+  <Card title={t.market} extra={<View style={{alignItems:'flex-end'}}><Animated.Text style={{fontSize:11*fontScale,fontFamily:FONT_FAMILY_MAP[selectedFont]||'sans-serif',fontWeight:'900',color:'#FF3030',opacity:livePulse}}>● {quoteStatus==='live'?'FYERS LIVE':quoteStatus==='error'?'FEED UNAVAILABLE':'WAITING FOR DATA'}</Animated.Text><View style={{flexDirection:'row',alignItems:'center',gap:6,marginTop:3}}><Animated.Text style={{fontSize:9*fontScale,fontFamily:FONT_FAMILY_MAP[selectedFont]||'sans-serif',fontWeight:'800',color:webSocketEnabled?'#FF3030':'#8A9290',opacity:webSocketEnabled?livePulse:1}}>● WebSocket: {webSocketEnabled?String(streamStatus).toUpperCase():'OFF'}</Animated.Text><Switch value={webSocketEnabled} onValueChange={toggleWebSocket} trackColor={{false:'#555B58',true:'#167A43'}} thumbColor={webSocketEnabled?'#39FF14':'#D5DAD7'} /></View></View>}><View style={s.marketGrid}>{HOME_MARKET_INDICES.filter(x=>{const key=x==='NIFTY 50'?'NIFTY':x==='BANK NIFTY'?'BANKNIFTY':x;return key==='NIFTY'||indexSubscriptionEnabled[key]!==false;}).map((x,i)=>{const q=marketQuotes[x];const key=x==='NIFTY 50'?'NIFTY':x==='BANK NIFTY'?'BANKNIFTY':x;return <View key={x} style={[s.marketCard,{borderColor:selectedIndex===key?accent:accent+'35'},i===3?{width:'100%'}:null]}><AppText style={s.marketName}>{x}</AppText><AppText style={s.marketValue}>{q&&q.last_price!=null?Number(q.last_price).toFixed(2):'--'}</AppText><AppText style={s.marketChange}>{q?((Number(q.change)>=0?'+':'')+Number(q.change||0).toFixed(2)+' ('+Number(q.change_percent||0).toFixed(2)+'%)'):'No verified quote available'}</AppText></View>})}</View></Card>
  <Card title="EXPLORE VGROW"><View style={s.marketGrid}>{HOME_EXPLORE_ITEMS.map(item=><TouchableOpacity key={item.id} onPress={()=>setPage(item.id)} style={[s.marketCard,{minHeight:100}]}><AppText style={[s.marketValue,{fontSize:22,color:accent,marginTop:0}]}>{item.symbol}</AppText><View style={{flexDirection:"row",alignItems:"center",flexWrap:"wrap"}}><AppText style={[s.marketName,{marginTop:7}]}>{item.name}</AppText><InfoButton label={item.name}/></View><AppText style={s.marketChange}>{item.desc}</AppText><AppText style={[s.accent,{fontSize:10,marginTop:7}]}>OPEN SECTION →</AppText></TouchableOpacity>)}</View></Card>
  </>:page==='chart'?<>
  <Card title="CANDLESTICK CHART" extra={<AppText style={analysisStatus==='live'?s.green:s.accent}>● {analysisStatus==='live'?'FYERS LIVE':analysisStatus.toUpperCase()}</AppText>}>{CandleChart()}<AppText style={s.eyebrow}>TIMEFRAME</AppText><View style={s.wrap}>{CHART_TIMEFRAMES.map(([label,value])=><TouchableOpacity key={value} onPress={()=>setAnalysisResolution(value)} style={[s.chip,{borderColor:analysisResolution===value?accent:'#77847755',backgroundColor:analysisResolution===value?accent+'20':'transparent'}]}><AppText style={[s.chipText,{color:analysisResolution===value?accent:fg}]}>{label}</AppText></TouchableOpacity>)}</View></Card>
