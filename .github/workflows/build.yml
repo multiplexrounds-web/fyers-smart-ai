@@ -18,6 +18,7 @@ on:
       - fix/vgrow-load-reduction-safe-rest
       - fix/vgrow-shared-indicator-calculations
       - fix/vgrow-load-reduction-stage3-memoized-ai
+      - fix/vgrow-load-reduction-stage4-chart-bars
 
 jobs:
   build:
