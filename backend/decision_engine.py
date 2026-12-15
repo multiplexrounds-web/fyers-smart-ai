@@ -624,8 +624,17 @@ def build_decision_context(indicators, market_bias, risk_score, option_pcr=None,
     trend_confirmations = len(trend_votes)
     trend_context_status = "ready" if trend_confirmations >= 2 else "pending"
 
-    # Breakout is derived centrally from the existing candle snapshot; no market fetch occurs here.
-    breakout_candles = tools.get("breakout_candles") or []
+    # Radar consumes only the already-supplied verified 5m snapshot; never fetches market data here.
+    # Accept the canonical breakout_candles field and the equivalent Central Engine 5m aliases.
+    breakout_candles = (
+        tools.get("breakout_candles")
+        or tools.get("candles_5m")
+        or (tools.get("timeframe_candles") or {}).get("5")
+        or (tools.get("timeframe_candles") or {}).get("5m")
+        or []
+    )
+    if not isinstance(breakout_candles, list):
+        breakout_candles = []
     breakout = "PENDING"
     if len(breakout_candles) >= 21:
         previous = breakout_candles[-21:-1]
