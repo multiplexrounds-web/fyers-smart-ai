@@ -58,39 +58,55 @@ def _supertrend(highs, lows, closes, period=10, multiplier=3.0):
     return value, trend
 
 
-def calculate_indicators(candles):
-    """Calculate the common indicator set from chronological OHLCV candle dictionaries."""
+def calculate_indicators(candles, precomputed=None):
+    """Calculate common indicators; reuse exact precomputed values when supplied by the caller."""
     if not isinstance(candles, list) or len(candles) < 55:
         return {}
     closes = [float(c["close"]) for c in candles]
     highs = [float(c["high"]) for c in candles]
     lows = [float(c["low"]) for c in candles]
-    ema20 = _ema(closes, 20)
-    ema50 = _ema(closes, 50)
-    fast, slow = _ema(closes, 12), _ema(closes, 26)
-    macd_values = [a - b for a, b in zip(fast, slow) if a is not None and b is not None]
-    signal_values = _ema(macd_values, 9) if len(macd_values) >= 9 else []
-    rsi = _rsi(closes, 14)
 
-    # Session VWAP uses the latest candle date, matching the existing app calculation.
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-    latest_date = datetime.fromtimestamp(int(candles[-1]["time"]), ZoneInfo("Asia/Kolkata")).date()
-    session = [c for c in candles if datetime.fromtimestamp(int(c["time"]), ZoneInfo("Asia/Kolkata")).date() == latest_date]
-    total_volume = sum(float(c["volume"]) for c in session)
-    vwap = (sum(((float(c["high"]) + float(c["low"]) + float(c["close"])) / 3.0) * float(c["volume"]) for c in session) / total_volume) if total_volume > 0 else None
+    if precomputed is None:
+        ema20 = _ema(closes, 20)
+        ema50 = _ema(closes, 50)
+        fast, slow = _ema(closes, 12), _ema(closes, 26)
+        macd_values = [a - b for a, b in zip(fast, slow) if a is not None and b is not None]
+        signal_values = _ema(macd_values, 9) if len(macd_values) >= 9 else []
+        rsi = _rsi(closes, 14)
+
+        # Session VWAP uses the latest candle date, matching the existing app calculation.
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        latest_date = datetime.fromtimestamp(int(candles[-1]["time"]), ZoneInfo("Asia/Kolkata")).date()
+        session = [c for c in candles if datetime.fromtimestamp(int(c["time"]), ZoneInfo("Asia/Kolkata")).date() == latest_date]
+        total_volume = sum(float(c["volume"]) for c in session)
+        vwap = (sum(((float(c["high"]) + float(c["low"]) + float(c["close"])) / 3.0) * float(c["volume"]) for c in session) / total_volume) if total_volume > 0 else None
+        recent = candles[-20:]
+        values = {
+            "rsi14": rsi,
+            "macd": macd_values[-1] if macd_values else None,
+            "macd_signal": signal_values[-1] if signal_values else None,
+            "ema20": ema20[-1] if ema20 else None,
+            "ema50": ema50[-1] if ema50 else None,
+            "vwap": vwap,
+            "support": min(float(c["low"]) for c in recent),
+            "resistance": max(float(c["high"]) for c in recent),
+            "volume": float(candles[-1]["volume"]),
+        }
+    else:
+        values = precomputed
+
     supertrend, supertrend_direction = _supertrend(highs, lows, closes)
-    recent = candles[-20:]
     return {
-        "rsi14": round(rsi, 2) if rsi is not None else None,
-        "macd": round(macd_values[-1], 4) if macd_values else None,
-        "macd_signal": round(signal_values[-1], 4) if signal_values else None,
-        "ema20": round(ema20[-1], 2) if ema20 else None,
-        "ema50": round(ema50[-1], 2) if ema50 else None,
-        "vwap": round(vwap, 2) if vwap is not None else None,
-        "support": round(min(float(c["low"]) for c in recent), 2),
-        "resistance": round(max(float(c["high"]) for c in recent), 2),
-        "volume": float(candles[-1]["volume"]),
+        "rsi14": round(values["rsi14"], 2) if values.get("rsi14") is not None else None,
+        "macd": round(values["macd"], 4) if values.get("macd") is not None else None,
+        "macd_signal": round(values["macd_signal"], 4) if values.get("macd_signal") is not None else None,
+        "ema20": round(values["ema20"], 2) if values.get("ema20") is not None else None,
+        "ema50": round(values["ema50"], 2) if values.get("ema50") is not None else None,
+        "vwap": round(values["vwap"], 2) if values.get("vwap") is not None else None,
+        "support": round(values["support"], 2),
+        "resistance": round(values["resistance"], 2),
+        "volume": float(values["volume"]),
         "supertrend": round(supertrend, 2) if supertrend is not None else None,
         "supertrend_direction": supertrend_direction,
     }
