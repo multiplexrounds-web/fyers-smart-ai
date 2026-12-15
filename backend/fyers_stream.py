@@ -58,6 +58,7 @@ class FyersStreamHub:
                 while True:
                     socket_ref = {}
                     connected_at = []
+                    connection_ended = threading.Event()
 
                     def on_message(message):
                         try:
@@ -76,23 +77,46 @@ class FyersStreamHub:
                         current_socket = socket_ref.get("socket")
                         if current_socket is None:
                             logger.error("FYERS WebSocket connected without a socket reference")
+                            connection_ended.set()
                             return
-                        connected_at.append(time.monotonic())
+
+                        # The SDK invokes its public connect callback after a
+                        # short delay; verify the underlying socket is actually
+                        # open before reporting connected or subscribing.
+                        deadline = time.monotonic() + 15
                         try:
+                            while (
+                                not current_socket.is_connected()
+                                and time.monotonic() < deadline
+                                and not connection_ended.is_set()
+                            ):
+                                time.sleep(0.2)
+
+                            if connection_ended.is_set():
+                                return
+                            if not current_socket.is_connected():
+                                logger.warning("FYERS SDK callback fired before the data socket became connected")
+                                self.publish_from_thread({"type": "status", "status": "stream_error"})
+                                connection_ended.set()
+                                return
+
+                            connected_at.append(time.monotonic())
                             self.publish_from_thread({"type": "status", "status": "connected"})
                             current_socket.subscribe(symbols=SYMBOLS, data_type="SymbolUpdate")
-                            current_socket.keep_running()
                         except Exception:
-                            logger.exception("FYERS WebSocket subscribe/keep_running failed")
+                            logger.exception("FYERS WebSocket subscribe failed")
                             self.publish_from_thread({"type": "status", "status": "stream_error"})
+                            connection_ended.set()
 
                     def on_close(message):
                         logger.warning("FYERS WebSocket closed: %r", message)
                         self.publish_from_thread({"type": "status", "status": "disconnected"})
+                        connection_ended.set()
 
                     def on_error(message):
                         logger.error("FYERS WebSocket error: %r", message)
                         self.publish_from_thread({"type": "status", "status": "stream_error"})
+                        connection_ended.set()
 
                     current_socket = None
                     try:
@@ -112,6 +136,19 @@ class FyersStreamHub:
                             self.socket = current_socket
                         logger.info("Starting single managed FYERS market WebSocket connection")
                         current_socket.connect()
+
+                        # connect() returns after scheduling the SDK socket
+                        # thread. Keep this manager alive until that socket
+                        # reports an error/close, so it cannot clear the live
+                        # socket reference or start a duplicate connection.
+                        while not connection_ended.wait(timeout=5):
+                            try:
+                                if not current_socket.is_connected():
+                                    logger.warning("FYERS data socket is no longer connected; restarting stream")
+                                    connection_ended.set()
+                            except Exception:
+                                logger.exception("FYERS data socket health check failed")
+                                connection_ended.set()
                     except Exception:
                         logger.exception("FYERS market WebSocket connection attempt failed")
                         self.publish_from_thread({"type": "status", "status": "stream_error"})
