@@ -16,6 +16,7 @@ on:
       - fix/combine-build266-websocket-switch-ai-radar-verdict
       - fix/vgrow-ai-5m-15m-diagnostics
       - fix/vgrow-load-reduction-safe-rest
+      - fix/vgrow-shared-indicator-calculations
 
 jobs:
   build:
