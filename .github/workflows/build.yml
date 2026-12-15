@@ -15,6 +15,7 @@ on:
       - restore/build-257-baseline-2026-12-14
       - fix/combine-build266-websocket-switch-ai-radar-verdict
       - fix/vgrow-ai-5m-15m-diagnostics
+      - fix/vgrow-load-reduction-safe-rest
 
 jobs:
   build:
