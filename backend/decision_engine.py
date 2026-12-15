@@ -226,7 +226,7 @@ def _breakout_radar_context(candles):
         if values["high"] < values["low"]:
             continue
         rows.append(values)
-    pending_signal = lambda name, color: {"name": name, "status": "SCANNING", "confidence": None, "color": color, "active": False}
+    pending_signal = lambda name, color: {"name": name, "status": "NOT CONFIRMED", "confidence": None, "color": color, "active": False, "reason": "Waiting for verified 5m candle checks."}
     signals = [
         pending_signal("REAL BREAKOUT", "#20B879"),
         pending_signal("FAKE BREAKOUT", "#E5A51A"),
@@ -274,6 +274,18 @@ def _breakout_radar_context(candles):
                volume_multiple is not None and volume_multiple >= 1.8 and follow["high"] > breakout["high"])
     real_down = (breakout["close"] <= support - tolerance_down and body >= 65 and
                  volume_multiple is not None and volume_multiple >= 1.8 and follow["low"] < breakout["low"])
+    real_reasons = []
+    if not (breakout["close"] >= resistance + tolerance_up or breakout["close"] <= support - tolerance_down):
+        real_reasons.append("No close beyond the 0.04% range boundary.")
+    if body < 65:
+        real_reasons.append(f"Breakout candle body {body:.1f}%; needs at least 65%.")
+    if volume_multiple is None:
+        real_reasons.append("Relative volume unavailable; needs 20-candle baseline.")
+    elif volume_multiple < 1.8:
+        real_reasons.append(f"Relative volume {volume_multiple:.2f}x; needs at least 1.80x.")
+    if not (follow["high"] > breakout["high"] or follow["low"] < breakout["low"]):
+        real_reasons.append("Next candle has not extended the breakout range.")
+    signals[0]["reason"] = " ".join(real_reasons) if real_reasons else "Breakout conditions satisfied."
     if real_up or real_down:
         strength = min(95, 80 + int(min(15, max(0, (body - 65) / 2 + (volume_multiple - 1.8) * 5))))
         signals[0].update(status="ACTIVE", confidence=strength, active=True,
@@ -286,6 +298,18 @@ def _breakout_radar_context(candles):
     failed_up = follow["close"] <= resistance or follow["high"] <= breakout["high"]
     failed_down = follow["close"] >= support or follow["low"] >= breakout["low"]
     fake = ((near_up and failed_up) or (near_down and failed_down)) and body < 45 and volume_multiple is not None and volume_multiple < 1.2
+    fake_reasons = []
+    if not (near_up or near_down):
+        fake_reasons.append("No marginal 0-5 point range extension.")
+    if not (failed_up or failed_down):
+        fake_reasons.append("No failed follow-through/range re-entry.")
+    if body >= 45:
+        fake_reasons.append(f"Candle body {body:.1f}%; fake-breakout rule needs below 45%.")
+    if volume_multiple is None:
+        fake_reasons.append("Relative volume unavailable.")
+    elif volume_multiple >= 1.2:
+        fake_reasons.append(f"Relative volume {volume_multiple:.2f}x; fake-breakout rule needs below 1.20x.")
+    signals[1]["reason"] = " ".join(fake_reasons) if fake_reasons else "Fake-breakout conditions satisfied."
     if fake:
         risk = min(45, 30 + int(min(15, (45 - body) / 3 + (1.2 - volume_multiple) * 10)))
         signals[1].update(status="ACTIVE", confidence=risk, active=True,
@@ -298,6 +322,26 @@ def _breakout_radar_context(candles):
     trap_volume = trap["volume"] / average_volume if trap["volume"] is not None and average_volume is not None else None
     bull_trap = trap["high"] > resistance and trap["close"] < resistance and trap_upper >= 55 and trap_volume is not None and trap_volume >= 1.5
     bear_trap = trap["low"] < support and trap["close"] > support and trap_lower >= 55 and trap_volume is not None and trap_volume >= 1.5
+    bull_reasons = []
+    if trap["high"] <= resistance or trap["close"] >= resistance:
+        bull_reasons.append("No sweep above resistance followed by close back below.")
+    if trap_upper < 55:
+        bull_reasons.append(f"Upper wick {trap_upper:.1f}%; needs at least 55%.")
+    if trap_volume is None:
+        bull_reasons.append("Trap-candle relative volume unavailable.")
+    elif trap_volume < 1.5:
+        bull_reasons.append(f"Trap-candle volume {trap_volume:.2f}x; needs at least 1.50x.")
+    signals[2]["reason"] = " ".join(bull_reasons) if bull_reasons else "Bull-trap conditions satisfied."
+    bear_reasons = []
+    if trap["low"] >= support or trap["close"] <= support:
+        bear_reasons.append("No sweep below support followed by close back above.")
+    if trap_lower < 55:
+        bear_reasons.append(f"Lower wick {trap_lower:.1f}%; needs at least 55%.")
+    if trap_volume is None:
+        bear_reasons.append("Trap-candle relative volume unavailable.")
+    elif trap_volume < 1.5:
+        bear_reasons.append(f"Trap-candle volume {trap_volume:.2f}x; needs at least 1.50x.")
+    signals[3]["reason"] = " ".join(bear_reasons) if bear_reasons else "Bearish-trap conditions satisfied."
     if bull_trap:
         strength = min(95, 85 + int(min(10, (trap_upper - 55) / 4 + (trap_volume - 1.5) * 3)))
         signals[2].update(status="ACTIVE", confidence=strength, active=True, direction="DOWN")
@@ -338,6 +382,15 @@ def _breakout_radar_context(candles):
         "average_volume": round(average_volume, 2) if average_volume is not None else None, "volume_multiple": round(volume_multiple, 2) if volume_multiple is not None else None,
         "body_percent": round(body, 2), "upper_wick_percent": round(upper_wick, 2),
         "lower_wick_percent": round(lower_wick, 2), "current_price": round(follow["close"], 2),
+        "diagnostics": {
+            "candles_received": len(rows), "reference_candles": len(reference),
+            "volume_baseline_samples": len(avg_volumes), "volume_baseline_ready": average_volume is not None,
+            "real_breakout_up": {"close_beyond_resistance": breakout["close"] >= resistance + tolerance_up, "body_65_percent": body >= 65, "volume_1_8x": volume_multiple is not None and volume_multiple >= 1.8, "follow_through": follow["high"] > breakout["high"]},
+            "real_breakout_down": {"close_beyond_support": breakout["close"] <= support - tolerance_down, "body_65_percent": body >= 65, "volume_1_8x": volume_multiple is not None and volume_multiple >= 1.8, "follow_through": follow["low"] < breakout["low"]},
+            "fake_breakout": {"marginal_extension": near_up or near_down, "failed_follow_through": failed_up or failed_down, "body_below_45_percent": body < 45, "volume_below_1_2x": volume_multiple is not None and volume_multiple < 1.2},
+            "bull_trap": {"sweep_and_close_back_below_resistance": trap["high"] > resistance and trap["close"] < resistance, "upper_wick_55_percent": trap_upper >= 55, "volume_1_5x": trap_volume is not None and trap_volume >= 1.5},
+            "bearish_trap": {"sweep_and_close_back_above_support": trap["low"] < support and trap["close"] > support, "lower_wick_55_percent": trap_lower >= 55, "volume_1_5x": trap_volume is not None and trap_volume >= 1.5},
+        },
     })
     return result
 
