@@ -892,6 +892,12 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <AppText style={s.settingDesc}>PCR + ATM unwinding and NIFTY 50 breadth are not scored until source data is verified.</AppText>
  </Card>
 
+ <Card title="NEXT 5-MINUTE CANDLE PROBABILITY">
+  <Row label="Green Probability" value={scandleDecision?.next_5m_probability?.green_probability==null?'DATA UNAVAILABLE':scandleDecision.next_5m_probability.green_probability+'%'}/>
+  <Row label="Red Probability" value={scandleDecision?.next_5m_probability?.red_probability==null?'DATA UNAVAILABLE':scandleDecision.next_5m_probability.red_probability+'%'}/>
+  <Row label="Status" value={scandleDecision?.next_5m_probability?.status||'PENDING'}/>
+  <AppText style={s.settingDesc}>Last-15-second timing cannot be guaranteed by existing 60-second snapshots. No new feed or WebSocket was added.</AppText>
+ </Card>
  <Card title="DATA SAFETY">
   <Row label="Live Data Integration" value="UNCHANGED"/>
   <Row label="WebSocket" value="UNCHANGED"/>
