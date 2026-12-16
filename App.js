@@ -175,7 +175,7 @@ export default function App(){
  const sendIndexSubscriptions=(settings)=>{const socket=marketSocketRef.current;if(!socket||socket.readyState!==WebSocket.OPEN)return;const symbols=['NSE:NIFTY50-INDEX'];if(settings.BANKNIFTY!==false)symbols.push('NSE:NIFTYBANK-INDEX');if(settings.FINNIFTY!==false)symbols.push('NSE:FINNIFTY-INDEX');if(settings.SENSEX!==false)symbols.push('BSE:SENSEX-INDEX');try{socket.send(JSON.stringify({type:'subscription_update',symbols}));}catch(e){}};
  const toggleIndexSubscription=(index,enabled)=>{if(index==='NIFTY')return;setIndexSubscriptionEnabled(previous=>{const next={...previous,[index]:enabled,NIFTY:true};indexSubscriptionRef.current=next;SecureStore.setItemAsync('vgrow_index_subscription_control_v1',JSON.stringify(next)).catch(()=>{});sendIndexSubscriptions(next);if(!enabled){const names={BANKNIFTY:'BANK NIFTY',FINNIFTY:'FINNIFTY',SENSEX:'SENSEX'};const name=names[index];if(name){delete latestStreamTicks.current[name];setMarketQuotes(current=>{const updated={...current};delete updated[name];return updated;});}}return next;});};
  const [marketQuotes,setMarketQuotes]=useState({});
- const [optionChain,setOptionChain]=useState(null),[optionSectionTab,setOptionSectionTab]=useState('chain'),[optionAdvancedExpanded,setOptionAdvancedExpanded]=useState(false);
+ const [optionChain,setOptionChain]=useState(null),[optionSectionTab,setOptionSectionTab]=useState('chain');
  const [strikePulseLots,setStrikePulseLots]=useState(1),[strikePulseMove,setStrikePulseMove]=useState('100'),[strikePulseHours,setStrikePulseHours]=useState('3'),[strikePulseDeltaIV,setStrikePulseDeltaIV]=useState('0');
  const [strikePulseSide,setStrikePulseSide]=useState('CE'),[strikePulseSelected,setStrikePulseSelected]=useState(null);
  const [optionChainStatus,setOptionChainStatus]=useState('connecting');
@@ -939,8 +939,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <Row label="PCR (OI)" value={optionFmt(optionSummary.pcr,3)}/>
   <Row label="MAX PAIN" value={optionFmt(optionSummary.max_pain)}/>
  </Card>
- <TouchableOpacity onPress={()=>setOptionAdvancedExpanded(value=>!value)} style={{padding:12,marginBottom:10,borderRadius:10,borderWidth:1,borderColor:accent+'55',backgroundColor:card,flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}><AppText style={{color:fg,fontSize:12,fontWeight:'900'}}>AI OPTION SCANNER & MARKET VERDICT</AppText><AppText style={{color:accent,fontSize:12,fontWeight:'900'}}>{optionAdvancedExpanded?'HIDE ▲':'SHOW ▼'}</AppText></TouchableOpacity>
-  {optionAdvancedExpanded?<>
+ 
   <Card title="AI STRIKE • GREEK PROFIT SCANNER" extra={<AppText style={optionChainStatus==='live'?s.green:s.accent}>{aiStrikeReady?'● CALCULATED':'● '+optionChainStatus.toUpperCase()}</AppText>}>
   <AppText style={s.settingDesc}>25-point index move estimate • Existing Option Chain snapshot • READ ONLY</AppText>
   <View style={[s.split,{marginTop:10}]}>
@@ -986,7 +985,6 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <View style={{marginTop:7,padding:13,borderRadius:12,backgroundColor:centralMarketVerdict?.action_bias?.startsWith('🚨')?'#F06B7220':'#D9A62A20',borderWidth:1,borderColor:centralMarketVerdict?.action_bias?.startsWith('🚨')?'#F06B72':'#D9A62A'}}><AppText style={{fontSize:12,color:fg,fontWeight:'900',lineHeight:19}}>{centralMarketVerdict?.action_bias||'⏸️ ACTION BIAS: WAITING FOR VERIFIED CENTRAL ENGINE DATA'}</AppText></View>
   <AppText style={[s.settingDesc,{marginTop:10}]}>Source: existing Central Engine candles, indicators, option-chain snapshot, Breakout Radar and Risk Gauge. {centralDecisionError||centralMarketVerdict?.note||centralBreakoutRadar?.reason||'Missing inputs remain PENDING.'} Read-only; no orders are placed.</AppText>
  </Card></>:null}
-  </>:null}
  <Card title={optionSectionTab==='chain'?'OPTION CHAIN':optionSectionTab==='greeks'?'LIVE OPTION GREEKS':'STRIKEPULSE'} extra={<AppText style={optionStreamStatus==='live'?s.green:s.accent}>{optionStreamStatus==='live'?'LIVE TICKS':optionChainStatus==='live'?'SNAPSHOT • '+optionStreamStatus.toUpperCase():optionStreamStatus.toUpperCase()}</AppText>}>
    {optionSectionTab==='strikepulse'?<>
     <View style={{paddingVertical:5,marginBottom:10}}>
