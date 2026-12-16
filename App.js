@@ -234,28 +234,31 @@ export default function App(){
  const optionTheta=greekReady('theta')?greekValue('theta'):null;
  const optionVega=greekReady('vega')?greekValue('vega'):null;
  // AI STRIKE derives picks only from the existing read-only option-chain snapshot.
- const aiStrikeScore=(row,rows)=>{
+ const aiStrikePicks=useMemo(()=>{
   const num=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):null;
-  const ltp=num(row.ltp),oi=num(row.oi),volume=num(row.volume),delta=num(row.delta),gamma=num(row.gamma),theta=num(row.theta),bid=num(row.bid),ask=num(row.ask);
-  if(ltp===null||ltp<=0||oi===null||oi<=0||volume===null||volume<=0)return null;
-  const parts=[];
-  if(delta!==null){const absDelta=Math.abs(delta);parts.push({score:Math.max(0,35-Math.abs(absDelta-0.625)*140),weight:35});}
-  const gammaValues=rows.map(x=>num(x.gamma)).filter(x=>x!==null&&x>=0);
-  const maxGamma=gammaValues.length?Math.max(...gammaValues):null;
-  if(gamma!==null&&maxGamma!==null&&maxGamma>0)parts.push({score:30*Math.max(0,gamma)/maxGamma,weight:30});
-  if(theta!==null)parts.push({score:Math.max(0,20-Math.abs(theta)*2),weight:20});
-  const spread=bid!==null&&ask!==null&&bid>0&&ask>=bid?ask-bid:null;
-  const spreadScore=spread===null?null:Math.max(0,15*(1-Math.min(1,spread/Math.max(0.15,ltp*0.02))));
-  const oiMax=Math.max(0,...rows.map(x=>num(x.oi)||0));
-  if(spreadScore!==null&&oiMax>0)parts.push({score:spreadScore*(0.5+0.5*Math.min(1,oi/oiMax)),weight:15});
-  const availableWeight=parts.reduce((sum,p)=>sum+p.weight,0);
-  const score=availableWeight?Math.round(parts.reduce((sum,p)=>sum+p.score,0)/availableWeight*100):null;
-  const move=row.option_type==='CE'?25:-25;
-  const gain=delta!==null&&gamma!==null&&theta!==null?delta*move+0.5*gamma*move*move+theta*(5/60):null;
-  return {row,score,gain,roi:gain===null?null:gain/ltp*100,greeksStatus:delta!==null&&gamma!==null&&theta!==null?'complete':'partial',distance:Math.abs(Number(row.strike_price)-Number(optionSpot||row.strike_price))};
- };
- const aiStrikeCandidates=(type)=>optionValidRows.filter(x=>x.option_type===type).map(x=>aiStrikeScore(x,optionValidRows.filter(y=>y.option_type===type))).filter(Boolean).sort((a,b)=>(b.score??-1)-(a.score??-1)||a.distance-b.distance);
- const aiStrikeCE=aiStrikeCandidates('CE')[0]||null,aiStrikePE=aiStrikeCandidates('PE')[0]||null;
+  const scoreRow=(row,rows)=>{
+   const ltp=num(row.ltp),oi=num(row.oi),volume=num(row.volume),delta=num(row.delta),gamma=num(row.gamma),theta=num(row.theta),bid=num(row.bid),ask=num(row.ask);
+   if(ltp===null||ltp<=0||oi===null||oi<=0||volume===null||volume<=0)return null;
+   const parts=[];
+   if(delta!==null){const absDelta=Math.abs(delta);parts.push({score:Math.max(0,35-Math.abs(absDelta-0.625)*140),weight:35});}
+   const gammaValues=rows.map(x=>num(x.gamma)).filter(x=>x!==null&&x>=0);
+   const maxGamma=gammaValues.length?Math.max(...gammaValues):null;
+   if(gamma!==null&&maxGamma!==null&&maxGamma>0)parts.push({score:30*Math.max(0,gamma)/maxGamma,weight:30});
+   if(theta!==null)parts.push({score:Math.max(0,20-Math.abs(theta)*2),weight:20});
+   const spread=bid!==null&&ask!==null&&bid>0&&ask>=bid?ask-bid:null;
+   const spreadScore=spread===null?null:Math.max(0,15*(1-Math.min(1,spread/Math.max(0.15,ltp*0.02))));
+   const oiMax=Math.max(0,...rows.map(x=>num(x.oi)||0));
+   if(spreadScore!==null&&oiMax>0)parts.push({score:spreadScore*(0.5+0.5*Math.min(1,oi/oiMax)),weight:15});
+   const availableWeight=parts.reduce((sum,p)=>sum+p.weight,0);
+   const score=availableWeight?Math.round(parts.reduce((sum,p)=>sum+p.score,0)/availableWeight*100):null;
+   const move=row.option_type==='CE'?25:-25;
+   const gain=delta!==null&&gamma!==null&&theta!==null?delta*move+0.5*gamma*move*move+theta*(5/60):null;
+   return {row,score,gain,roi:gain===null?null:gain/ltp*100,greeksStatus:delta!==null&&gamma!==null&&theta!==null?'complete':'partial',distance:Math.abs(Number(row.strike_price)-Number(optionSpot||row.strike_price))};
+  };
+  const candidates=type=>{const rows=optionValidRows.filter(x=>x.option_type===type);return rows.map(x=>scoreRow(x,rows)).filter(Boolean).sort((a,b)=>(b.score??-1)-(a.score??-1)||a.distance-b.distance);};
+  return {ce:candidates('CE')[0]||null,pe:candidates('PE')[0]||null};
+ },[optionValidRows,optionSpot]);
+ const aiStrikeCE=aiStrikePicks.ce,aiStrikePE=aiStrikePicks.pe;
  const aiStrikeReady=optionChainStatus==='live'&&!!aiStrikeCE&&!!aiStrikePE;
  const straddle=Number(atmCall?.ltp)>0&&Number(atmPut?.ltp)>0?Number(atmCall.ltp)+Number(atmPut.ltp):null;
  const verdictBias=String(aiAnalysis?.market_bias||'').toUpperCase();
