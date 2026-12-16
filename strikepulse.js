@@ -89,9 +89,9 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
  for(const type of ['CE','PE']){
   const itmDirection=type==='CE'?-1:1;
   const otmDirection=-itmDirection;
-  for(let i=1;i<=6;i++)specs.push({type,kind:'ITM',strike:a+itmDirection*(i+2)*step});
+  for(let i=1;i<=6;i++)specs.push({type,kind:'ITM',strike:a+itmDirection*(i+(type==='PE'?3:2))*step});
   atmOffsets.forEach(offset=>specs.push({type,kind:'ATM',strike:a+offset*step}));
-  for(let i=1;i<=6;i++)specs.push({type,kind:'OTM',strike:a+otmDirection*(i+3)*step});
+  for(let i=1;i<=6;i++)specs.push({type,kind:'OTM',strike:a+otmDirection*(i+(type==='CE'?3:2))*step});
  }
  const out=specs.map(spec=>{
   const row=rows.find(x=>String(x.option_type).toUpperCase()===spec.type&&Math.abs(Number(x.strike_price)-spec.strike)<0.001);
