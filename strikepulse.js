@@ -24,9 +24,32 @@ function calcGreeks({spot,strike,type,ivPercent,years,rate=0.07}){
  const vega=spot*density*root/100;
  return {delta,gamma,theta,vega,iv:ivPercent,d1,d2,source:'ESTIMATED'};
 }
+function blackScholesPrice({spot,strike,type,sigma,years,rate=0.07}){
+ if(!(spot>0&&strike>0&&sigma>0&&years>0))return null;
+ const root=Math.sqrt(years),d1=(Math.log(spot/strike)+(rate+0.5*sigma*sigma)*years)/(sigma*root),d2=d1-sigma*root,discount=Math.exp(-rate*years);
+ return type==='CE'?spot*cdf(d1)-strike*discount*cdf(d2):strike*discount*cdf(-d2)-spot*cdf(-d1);
+}
+function impliedVolatility({spot,strike,type,premium,years,rate=0.07}){
+ if(!(spot>0&&strike>0&&premium>0&&years>0&&['CE','PE'].includes(type)))return null;
+ const discount=Math.exp(-rate*years);
+ const intrinsic=type==='CE'?Math.max(0,spot-strike*discount):Math.max(0,strike*discount-spot);
+ const upper=type==='CE'?spot:strike*discount;
+ if(premium<intrinsic-0.05||premium>upper+0.05)return null;
+ let low=0.0001,high=5;
+ for(let i=0;i<72;i++){
+  const mid=(low+high)/2,model=blackScholesPrice({spot,strike,type,sigma:mid,years,rate});
+  if(model===null)return null;
+  if(model>premium)high=mid;else low=mid;
+ }
+ const sigma=(low+high)/2;
+ return Number.isFinite(sigma)&&sigma>0?sigma*100:null;
+}
 function getGreeks(row,spot,strike,type,years,rate){
  const vals={delta:num(row?.delta),gamma:num(row?.gamma),theta:num(row?.theta),vega:num(row?.vega),iv:num(row?.iv??row?.implied_volatility)};
- const ivPercent=vals.iv===null?null:(vals.iv>0&&vals.iv<=1?vals.iv*100:vals.iv);
+ const rawIvPercent=vals.iv===null?null:(vals.iv>0&&vals.iv<=1?vals.iv*100:vals.iv);
+ const marketPremium=num(row?.ltp??row?.last_price??row?.premium);
+ const derivedIv=rawIvPercent===null?impliedVolatility({spot,strike,type,premium:marketPremium,years,rate}):null;
+ const ivPercent=rawIvPercent??derivedIv;
  const estimated=calcGreeks({spot,strike,type,ivPercent,years,rate});
  const merged={
   delta:vals.delta??estimated?.delta??null,
