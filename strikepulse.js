@@ -81,7 +81,8 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
  const remaining=expiryDate?Math.max(0,(expiryDate.getTime()-now.getTime())/31557600000):null;
  const stepMap={NIFTY:50,BANKNIFTY:100,FINNIFTY:50,SENSEX:100};
  const step=stepMap[selectedIndex]||50;
- const lotSize=num(lotSizeOverride);
+ const indexLotSizeFallback={NIFTY:65};
+ const lotSize=num(lotSizeOverride)??num(indexLotSizeFallback[selectedIndex]);
  if(!(s>0&&a>0&&remaining>0))return {rows:[],lotSize,expiryReady:!!(remaining>0),reason:remaining===null?'Expiry date unavailable':remaining<=0?'Expiry has passed':'Spot or ATM data unavailable'};
  const specs=[
   {type:'CE',kind:'ITM',strike:a-step},{type:'CE',kind:'ATM',strike:a},{type:'CE',kind:'OTM',strike:a+step},
