@@ -212,6 +212,7 @@ export default function App(){
  const optionLiveReady=optionChainStatus==='live'&&optionRows.length>0&&Number(optionSpot)>0;
  const optionValidRows=optionRows.filter(x=>Number(x.strike_price)>0&&['CE','PE'].includes(x.option_type));
  const strikePulseResult=buildStrikePulse({rows:optionValidRows,spot:optionSpot,atm:optionAtm,expiry:optionExpiry,selectedIndex,lots:strikePulseLots,targetMove:strikePulseMove,hours:strikePulseHours,deltaIV:strikePulseDeltaIV,lotSizeOverride:optionChain?.lot_size??optionChain?.expiry_data?.[0]?.lot_size??optionRows.find(x=>x.lot_size)?.lot_size});
+ const optionGreeksRows=buildOptionGreeks({rows:optionValidRows,spot:optionSpot,expiry:optionExpiry});
  const optionCalls=optionValidRows.filter(x=>x.option_type==='CE'),optionPuts=optionValidRows.filter(x=>x.option_type==='PE');
  const oiRank=(rows)=>[...rows].filter(x=>Number(x.oi)>0).sort((a,b)=>Number(b.oi)-Number(a.oi));
  const callOiRank=oiRank(optionCalls),putOiRank=oiRank(optionPuts);
@@ -1025,16 +1026,16 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
     <Row label="Call OI" value={optionFmt(optionSummary.call_oi)}/><Row label="Put OI" value={optionFmt(optionSummary.put_oi)}/><Row label="Call volume" value={optionFmt(optionSummary.total_call_volume)}/><Row label="Put volume" value={optionFmt(optionSummary.total_put_volume)}/>
     <AppText style={s.settingDesc}>LTP updates on verified FYERS option ticks. OI / OI change refresh from existing FYERS snapshots or ticks. Refresh timing is unchanged.</AppText>
    </>:<>
-    <AppText style={s.settingDesc}>FYERS-provided contract Greeks • CE and PE • All strikes in the current option-chain snapshot.</AppText>
+    <AppText style={s.settingDesc}>CE / PE Greeks for every available strike. FYERS values are preferred; missing Greeks are estimated from that contract's IV, live spot and expiry when those inputs are available.</AppText>
     <View style={{flexDirection:'row',justifyContent:'space-between',paddingVertical:8,borderBottomWidth:1,borderColor:'#77847755'}}><AppText style={[s.chartCaption,{color:accent,fontWeight:'900'}]}>STRIKE</AppText><AppText style={[s.chartCaption,{color:'#20C779',fontWeight:'900'}]}>CALL (CE)</AppText><AppText style={[s.chartCaption,{color:'#F06B72',fontWeight:'900'}]}>PUT (PE)</AppText></View>
-    {optionNearbyAll.length?optionNearbyAll.map(strike=>{const ce=optionValidRows.find(x=>Number(x.strike_price)===Number(strike)&&x.option_type==='CE');const pe=optionValidRows.find(x=>Number(x.strike_price)===Number(strike)&&x.option_type==='PE');const f=(v,d)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'--':Number(v).toFixed(d);return <View key={'greeks-'+strike} style={{paddingVertical:9,borderBottomWidth:1,borderColor:'#77847725',backgroundColor:Number(strike)===Number(optionAtm)?accent+'12':'transparent'}}>
+    {optionNearbyAll.length?optionNearbyAll.map(strike=>{const ceItem=optionGreeksRows.find(x=>Number(x.strike_price)===Number(strike)&&x.option_type==='CE');const peItem=optionGreeksRows.find(x=>Number(x.strike_price)===Number(strike)&&x.option_type==='PE');const ce=ceItem?.greeks||{};const pe=peItem?.greeks||{};const f=(v,d)=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'--':Number(v).toFixed(d);return <View key={'greeks-'+strike} style={{paddingVertical:9,borderBottomWidth:1,borderColor:'#77847725',backgroundColor:Number(strike)===Number(optionAtm)?accent+'12':'transparent'}}>
      <AppText style={{fontSize:12,fontWeight:'900',color:Number(strike)===Number(optionAtm)?accent:fg,marginBottom:7}}>{optionFmt(strike)} {Number(strike)===Number(optionAtm)?'• ATM':''}</AppText>
      <View style={{flexDirection:'row',gap:8}}>
-      <View style={{flex:1}}><AppText style={{fontSize:10,color:'#20C779',fontWeight:'900',marginBottom:4}}>CE</AppText><AppText style={s.chartCaption}>Δ {f(ce?.delta,4)}  Γ {f(ce?.gamma,5)}</AppText><AppText style={s.chartCaption}>Θ {f(ce?.theta,4)}  Vega {f(ce?.vega,4)}</AppText><AppText style={s.chartCaption}>IV {f(ce?.iv??ce?.implied_volatility,2)}%</AppText></View>
-      <View style={{flex:1}}><AppText style={{fontSize:10,color:'#F06B72',fontWeight:'900',marginBottom:4}}>PE</AppText><AppText style={s.chartCaption}>Δ {f(pe?.delta,4)}  Γ {f(pe?.gamma,5)}</AppText><AppText style={s.chartCaption}>Θ {f(pe?.theta,4)}  Vega {f(pe?.vega,4)}</AppText><AppText style={s.chartCaption}>IV {f(pe?.iv??pe?.implied_volatility,2)}%</AppText></View>
+      <View style={{flex:1}}><AppText style={{fontSize:10,color:'#20C779',fontWeight:'900',marginBottom:4}}>CE • {ce.source||'PENDING'}</AppText><AppText style={s.chartCaption}>Δ {f(ce?.delta,4)}  Γ {f(ce?.gamma,5)}</AppText><AppText style={s.chartCaption}>Θ {f(ce?.theta,4)}  Vega {f(ce?.vega,4)}</AppText><AppText style={s.chartCaption}>IV {f(ce?.iv??ce?.implied_volatility,2)}%</AppText></View>
+      <View style={{flex:1}}><AppText style={{fontSize:10,color:'#F06B72',fontWeight:'900',marginBottom:4}}>PE • {pe.source||'PENDING'}</AppText><AppText style={s.chartCaption}>Δ {f(pe?.delta,4)}  Γ {f(pe?.gamma,5)}</AppText><AppText style={s.chartCaption}>Θ {f(pe?.theta,4)}  Vega {f(pe?.vega,4)}</AppText><AppText style={s.chartCaption}>IV {f(pe?.iv??pe?.implied_volatility,2)}%</AppText></View>
      </View>
     </View>}):<AppText style={s.settingDesc}>Waiting for FYERS option-chain Greeks.</AppText>}
-    <AppText style={[s.settingDesc,{marginTop:9}]}>-- means FYERS has not supplied that Greek for this contract. No estimated or synthetic values are shown. Existing snapshot and stream schedules are unchanged.</AppText>
+    <AppText style={[s.settingDesc,{marginTop:9}]}>FYERS Greeks are shown as FYERS; estimated or mixed values are labelled per contract. A missing value stays -- when IV, expiry or spot is insufficient. Existing snapshot and stream schedules are unchanged.</AppText>
    </>}
   </Card>
 
