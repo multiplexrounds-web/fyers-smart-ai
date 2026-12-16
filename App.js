@@ -8,8 +8,8 @@ import { buildBreakoutRadar } from './breakout_radar';
 import { buildStrikePulse, buildOptionGreeks } from './strikepulse';
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});
-const NOTIFICATION_TYPES=[['trade','AI Smart Trade Decision','BUY CE / BUY PE signals'],['breakout','Breakout / Breakdown','Confirmed market breakouts'],['option','Option Chain AI','Smart Money OI and trap alerts'],['levels','Support & Resistance','Important level alerts'],['sentiment','Market Sentiment','Bullish / Bearish changes'],['scalping','AI Smart Scalping','New valid scalping setups']];
-const NOTIFICATION_CHANNELS={trade:{id:'vgrow-ai-trade',name:'AI Smart Trade Decision',sound:'ai_trade.wav'},breakout:{id:'vgrow-breakout',name:'Breakout / Breakdown',sound:'breakout.wav'},option:{id:'vgrow-option-chain',name:'Option Chain AI',sound:'option_chain.wav'},levels:{id:'vgrow-support-resistance',name:'Support & Resistance',sound:'support_resistance.wav'},sentiment:{id:'vgrow-market-sentiment',name:'Market Sentiment',sound:'market_sentiment.wav'},scalping:{id:'vgrow-ai-scalping',name:'AI Smart Scalping',sound:'scalping.wav'}};
+const NOTIFICATION_TYPES=[['real_breakout','Real Breakout','Confirmed AI Breakout Radar REAL BREAKOUT'],['next_candle','Next Candle Probability','Bullish or bearish probability at 70% or higher'],['liquidity','AI Liquidity Strength','Verified AI liquidity strength'],['fake_breakout','Fake Breakout','Confirmed AI Breakout Radar FAKE BREAKOUT'],['strikepulse','StrikePulse','Ready CE / PE StrikePulse pick']];
+const NOTIFICATION_CHANNELS={real_breakout:{id:'vgrow-real-breakout',name:'Real Breakout',sound:'default'},next_candle:{id:'vgrow-next-candle',name:'Next Candle Probability',sound:'default'},liquidity:{id:'vgrow-liquidity-strength',name:'AI Liquidity Strength',sound:'default'},fake_breakout:{id:'vgrow-fake-breakout',name:'Fake Breakout',sound:'default'},strikepulse:{id:'vgrow-strikepulse',name:'StrikePulse',sound:'default'}};
 let notificationChannelsSetup=null;
 async function ensureNotificationChannels(){
  if(!notificationChannelsSetup){
@@ -29,22 +29,19 @@ const CHART_TIMEFRAMES=[['1m','1'],['3m','3'],['5m','5'],['10m','10'],['15m','15
 async function sendMarketAlert(type,title,body,dedupeKey){
  const enabled=(await SecureStore.getItemAsync('vgrow_notifications_enabled'))==='enabled';
  const preference=await SecureStore.getItemAsync('vgrow_notify_pref_'+type);
- if(!enabled||preference==='disabled')return false;
+ const channel=NOTIFICATION_CHANNELS[type];
+ if(!enabled||preference==='disabled'||!channel)return false;
  const key='vgrow_alert_last_'+type;
  if(dedupeKey&&await SecureStore.getItemAsync(key)===dedupeKey)return false;
+ const cooldownKey='vgrow_alert_cooldown_'+type;
+ const lastSent=Number(await SecureStore.getItemAsync(cooldownKey));
+ if(Number.isFinite(lastSent)&&lastSent>0&&Date.now()-lastSent<300000)return false;
  await ensureNotificationChannels();
  const sound=(await SecureStore.getItemAsync('vgrow_notify_sound'))!=='disabled';
- await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+title,body,sound:sound?NOTIFICATION_CHANNELS[type].sound:false,data:{type}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:NOTIFICATION_CHANNELS[type].id}});
+ await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+title,body,sound:sound?channel.sound:false,data:{type}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});
  if(dedupeKey)await SecureStore.setItemAsync(key,dedupeKey);
+ await SecureStore.setItemAsync(cooldownKey,String(Date.now()));
  return true;
-}
-async function notifyOnStateChange(type,state,title,body,notifyWait=false){
- const key='vgrow_alert_state_'+type;
- const previous=await SecureStore.getItemAsync(key);
- await SecureStore.setItemAsync(key,state);
- if(previous===null||previous===state)return false;
- if(state==='WAIT'&&!notifyWait)return false;
- return sendMarketAlert(type,title,body,type+':'+state+':'+Date.now());
 }
 const INFO={
  'LIVE MARKET':['Live Market','Shows real-time index and price movement from the connected broker.','कनेक्ट केलेल्या ब्रोकरकडून बाजाराचे थेट भाव आणि हालचाल दाखवतो.'],
@@ -82,67 +79,29 @@ const INFO={
  'FALL / DOWNSIDE MOVE':['Fall / Downside Move','Detects weakening price structure and downside momentum using price, volume and support levels.','भाव, व्हॉल्यूम आणि Support पाहून घसरणीची रचना व मंदीचा वेग ओळखतो.'],
  'TRADE DECISION':['Smart AI Trade Decision','Combines trend, momentum, volume, sentiment, option-chain data, support/resistance and risk. It returns CALL CE, CALL PE or WAIT only when verified live data and rules are available.','Trend, Momentum, Volume, Sentiment, Option Chain, Support/Resistance आणि Risk एकत्र तपासतो. पडताळलेला Live Data आणि नियम उपलब्ध असतील तेव्हाच CALL CE, CALL PE किंवा WAIT निर्णय देतो.']
  };
-async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStrike,selectedType,centralDecision){
+async function processMarketAlerts(index,analysis,breakoutRadar,scandleDecision,centralDecision,strikePulseResult,strikePulseSide){
  if(analysis?.status!=='live'||analysis?.ai_analysis?.status!=='live')return;
- const ai=analysis.ai_analysis||{},candles=Array.isArray(analysis.candles)?analysis.candles:[];
- const last=candles[candles.length-1],prev=candles[candles.length-2];
- const stamp=String(last?.time||analysis.last_updated||'');
- const price=Number(last?.close),ind=analysis.indicators||{};
- const valid=n=>n!==null&&n!==undefined&&Number.isFinite(Number(n));
- if(!last||!stamp||!valid(price)||price<=0)return;
- const chainLive=optionChain?.status==='live'&&Array.isArray(optionChain.options_chain)&&optionChain.options_chain.length>0;
- const rows=chainLive?optionChain.options_chain:[];
- const pcr=Number(optionChain?.summary?.pcr);
- const risk=Number(ai.risk_score);
- const quoteRows=Array.isArray(quotes?.quotes)?quotes.quotes:[];
- const usable=quoteRows.reduce((stats,q)=>{if(valid(q?.change_percent)){stats.length++;const change=Number(q.change_percent);if(change>0)stats.up++;else if(change<0)stats.down++;}return stats;},{length:0,up:0,down:0});
- const sentimentUp=usable.up;
- const sentimentDown=usable.down;
- const sentimentLabel=usable.length?(sentimentUp/usable.length>=0.6?'BULLISH':sentimentDown/usable.length>=0.6?'BEARISH':'NEUTRAL'):'WAITING';
- const spot=Number(optionChain?.underlying_value);
- const atmStrike=chainLive&&Number.isFinite(spot)?rows.reduce((best,row)=>Math.abs(Number(row.strike_price)-spot)<Math.abs(Number(best.strike_price)-spot)?row:best,rows[0])?.strike_price:null;
- const atmCall=rows.find(row=>Number(row.strike_price)===Number(atmStrike)&&row.option_type==='CE');
- const atmPut=rows.find(row=>Number(row.strike_price)===Number(atmStrike)&&row.option_type==='PE');
- const decisionPayload=centralDecision||null;
- const contexts=decisionPayload?.tool_contexts||{};
- const tradeReady=chainLive&&valid(pcr)&&valid(risk)&&risk<65&&decisionPayload?.status==='ready';
- const trade=tradeReady?decisionPayload.smart_trade_signal:'WAIT';
- if(tradeReady)await notifyOnStateChange('trade',trade,'AI Smart Trade Decision',trade+' • '+index+' | PCR '+pcr.toFixed(2)+' | Risk '+Math.round(risk)+'/100',true);
- const breakout=contexts.breakout_detection?.status||'PENDING';
- if(['BREAKOUT','BREAKDOWN'].includes(breakout))await sendMarketAlert('breakout','Breakout / Breakdown',(breakout==='BREAKOUT'?'Confirmed upside breakout':'Confirmed downside breakdown')+' • '+index+' • '+price,stamp+':'+breakout);
- if(chainLive&&contexts.option_chain?.status==='ready'){
-  const top=contexts.option_chain.strongest_oi_signal;
-  if(top){const oiStamp=String(optionChain.last_updated||optionChain.timestamp||stamp);await sendMarketAlert('option','Option Chain AI',top.signal+' • '+top.option_type+' '+top.strike_price+' • OI change '+top.oi_change,oiStamp+':'+top.option_type+':'+top.strike_price+':'+top.signal);}
-  const centralLevels=contexts.support_resistance;
-  const resistance=centralLevels?.status==='ready'?Number(centralLevels.resistance):null;
-  const support=centralLevels?.status==='ready'?Number(centralLevels.support):null;
-  if(prev&&valid(prev.close)){
-   const prior=Number(prev.close);
-   if(valid(resistance)&&prior<resistance&&price>=resistance)await sendMarketAlert('levels','Support & Resistance','Price crossed central resistance '+resistance+' • '+index,stamp+':RES:'+resistance);
-   if(valid(support)&&prior>support&&price<=support)await sendMarketAlert('levels','Support & Resistance','Price crossed central support '+support+' • '+index,stamp+':SUP:'+support);
-  }
+ const candles=Array.isArray(analysis.candles)?analysis.candles:[];
+ const last=candles[candles.length-1],stamp=String(last?.time||analysis.last_updated||'');
+ if(!last||!stamp)return;
+ const valid=value=>value!==null&&value!==undefined&&Number.isFinite(Number(value));
+ const activeSignal=String(breakoutRadar?.active_signal||'').toUpperCase();
+ if(activeSignal==='REAL BREAKOUT')await sendMarketAlert('real_breakout','Real Breakout','Confirmed REAL BREAKOUT • '+index+' • Score '+Number(breakoutRadar.max_score||0).toFixed(1)+'/100',stamp+':REAL_BREAKOUT');
+ else if(activeSignal==='FAKE BREAKOUT')await sendMarketAlert('fake_breakout','Fake Breakout','Confirmed FAKE BREAKOUT • '+index+' • Score '+Number(breakoutRadar.max_score||0).toFixed(1)+'/100',stamp+':FAKE_BREAKOUT');
+ const probability=scandleDecision?.next_5m_probability;
+ if(probability?.status==='READY'){
+  const bull=valid(probability.green_probability)?Number(probability.green_probability):null;
+  const bear=valid(probability.red_probability)?Number(probability.red_probability):null;
+  const direction=bull!==null&&(bear===null||bull>=bear)?'BULLISH':'BEARISH';
+  const confidence=direction==='BULLISH'?bull:bear;
+  if(confidence!==null&&confidence>=70)await sendMarketAlert('next_candle','Next Candle Probability',direction+' • '+confidence.toFixed(1)+'% probability • '+index,stamp+':'+direction+':'+confidence.toFixed(1));
  }
- if(quotes?.status==='live'&&usable.length&&contexts.market_sentiment?.status==='ready'){
-  const sentiment=contexts.market_sentiment.label;
-  await notifyOnStateChange('sentiment',sentiment,'Market Sentiment',sentiment+' breadth • '+sentimentUp+' advances / '+sentimentDown+' declines',false);
- }
- if(chainLive&&selectedStrike!==null&&selectedStrike!==undefined&&selectedType){
-  const contract=rows.find(r=>Number(r.strike_price)===Number(selectedStrike)&&r.option_type===selectedType);
-  const relVol=candles.length>=21&&Number(last.volume)>0?Number(last.volume)/(candles.slice(-21,-1).reduce((sum,c)=>sum+Number(c.volume||0),0)/20||1):null;
-  const greeksReady=contract&&['delta','gamma','theta','vega','iv'].every(k=>valid(contract[k]));
-  const oiReady=contract&&valid(contract.oi)&&valid(contract.oi_change);
-  const volumeReady=contract&&Number(contract.volume)>0&&relVol!==null&&relVol>=1;
-  const trendUp=Number(ind.ema20)>Number(ind.ema50)&&Number(ind.rsi14)>=55&&Number(ind.macd)>Number(ind.macd_signal)&&Number(ind.vwap)>0&&price>=Number(ind.vwap);
-  const trendDown=Number(ind.ema20)<Number(ind.ema50)&&Number(ind.rsi14)<=45&&Number(ind.macd)<Number(ind.macd_signal)&&Number(ind.vwap)>0&&price<=Number(ind.vwap);
-  const priceUp=!!(prev&&price>Number(prev.close)&&breakout==='BREAKOUT'),priceDown=!!(prev&&price<Number(prev.close)&&breakout==='BREAKDOWN');
-  const bull=(trendUp?25:0)+(priceUp?15:0)+(oiReady&&Number(contract.oi_change)>0&&selectedType==='CE'?20:0)+(greeksReady&&Number(contract.delta)>0.35?15:0)+(volumeReady?15:0)+(risk<35?10:risk<65?5:0);
-  const bear=(trendDown?25:0)+(priceDown?15:0)+(oiReady&&Number(contract.oi_change)>0&&selectedType==='PE'?20:0)+(greeksReady&&Number(contract.delta)<-0.35?15:0)+(volumeReady?15:0)+(risk<35?10:risk<65?5:0);
-  const scalpReady=ai.status==='live'&&valid(risk)&&risk<65&&oiReady&&greeksReady&&volumeReady&&decisionPayload?.status==='ready';
-  const scalpDecision=decisionPayload;
-  const centralScalp=scalpDecision?.tool_contexts?.smart_scalping;
-  const scalp=centralScalp?.status==='ready'?centralScalp.signal:'WAIT';
-  if(scalpReady)await notifyOnStateChange('scalping',scalp,'AI Smart Scalping',scalp+' • '+selectedStrike+' '+selectedType+' • Score '+(selectedType==='CE'?bull:bear)+'/100',false);
- }
+ const liquidity=centralDecision?.tool_contexts?.liquidity;
+ const strength=valid(liquidity?.strength)?Number(liquidity.strength):null;
+ if(centralDecision?.status==='ready'&&liquidity?.status==='ready'&&strength!==null)await sendMarketAlert('liquidity','AI Liquidity Strength','Liquidity Strength '+Math.round(strength)+'/100 • '+index,stamp+':'+Math.round(strength));
+ const side=strikePulseSide==='PE'?'PE':'CE';
+ const pulsePick=(strikePulseResult?.rows||[]).find(item=>item.type===side&&item.pick===true&&item.ready===true&&item.financialReady===true);
+ if(pulsePick&&valid(pulsePick.score))await sendMarketAlert('strikepulse','StrikePulse','BUY '+side+' • '+pulsePick.strike+' • Score '+Math.round(Number(pulsePick.score))+'/100 • '+index,stamp+':'+side+':'+pulsePick.strike+':'+Math.round(Number(pulsePick.score)));
 }
 import Svg,{Path,Line,Circle,Text as SvgText} from 'react-native-svg';
 
@@ -182,6 +141,7 @@ export default function App(){
  useEffect(()=>{const animation=Animated.loop(Animated.sequence([Animated.timing(livePulse,{toValue:0.2,duration:550,useNativeDriver:true}),Animated.timing(livePulse,{toValue:1,duration:550,useNativeDriver:true})]));animation.start();return()=>animation.stop();},[livePulse]);
  const [page,setPage]=useState('home'),[featureSearch,setFeatureSearch]=useState(''),[theme,setTheme]=useState(0),[themeReady,setThemeReady]=useState(false),[lang,setLang]=useState(0),[time,setTime]=useState(new Date()),[notify,setNotify]=useState(false),[finger,setFinger]=useState(false),[selectedFont,setSelectedFont]=useState('Roboto'),[fontScale,setFontScale]=useState(1);
  const pageRef=useRef(page);pageRef.current=page;
+ const notificationBaselineRef=useRef(false);
  const [appIsActive,setAppIsActive]=useState(AppState.currentState==='active');
  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>setAppIsActive(state==='active'));return()=>subscription.remove();},[]);
  const swipeX=useRef(new Animated.Value(0)).current;
@@ -194,7 +154,7 @@ export default function App(){
  const [smartScalpTimeframes,setSmartScalpTimeframes]=useState(null);
  const [smartScalpTimeframeStatus,setSmartScalpTimeframeStatus]=useState({});
  const [optionChainReceivedAt,setOptionChainReceivedAt]=useState(0);
- const [notifyPrefs,setNotifyPrefs]=useState({trade:true,breakout:true,option:true,levels:true,sentiment:true,scalping:true}),[notifySound,setNotifySound]=useState(true),[notifyVibration,setNotifyVibration]=useState(true);
+ const [notifyPrefs,setNotifyPrefs]=useState({real_breakout:true,next_candle:true,liquidity:true,fake_breakout:true,strikepulse:true}),[notifySound,setNotifySound]=useState(true),[notifyVibration,setNotifyVibration]=useState(true);
  const [selectedIndex,setSelectedIndex]=useState('NIFTY');
  const [indexCalculationEnabled,setIndexCalculationEnabled]=useState({NIFTY:true,BANKNIFTY:true,FINNIFTY:true,SENSEX:true});
  const [indexCalculationReady,setIndexCalculationReady]=useState(false);
@@ -403,10 +363,9 @@ export default function App(){
  useEffect(()=>{if(!themeReady)return;SecureStore.setItemAsync('vgrow_theme_index',String(theme)).catch(()=>{});},[theme,themeReady]);
  useEffect(()=>{SecureStore.setItemAsync('vgrow_selected_index',selectedIndex).catch(()=>{});},[selectedIndex]);
  const updateNotifyPref=async(key,value)=>{setNotifyPrefs(previous=>({...previous,[key]:value}));await SecureStore.setItemAsync('vgrow_notify_pref_'+key,value?'enabled':'disabled');};
-  const previewNotification=async(key,label)=>{try{const channel=NOTIFICATION_CHANNELS[key];if(!channel)throw new Error('Unknown notification category: '+key);let permission=await Notifications.getPermissionsAsync();if(!permission.granted)permission=await Notifications.requestPermissionsAsync();if(!permission.granted){Alert.alert('Notifications blocked','Android notification permission is not granted. Enable notifications for Vgrow and try again.');return;}await ensureNotificationChannels();await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+label,body:'हा '+label+' notification sound test आहे.',sound:channel.sound,data:{test:true,type:key}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});}catch(e){Alert.alert('Notification test failed',String(e?.message||e));}};
   const updateNotifySound=async(value)=>{setNotifySound(value);await SecureStore.setItemAsync('vgrow_notify_sound',value?'enabled':'disabled');};
   const updateNotifyVibration=async(value)=>{setNotifyVibration(value);await SecureStore.setItemAsync('vgrow_notify_vibration',value?'enabled':'disabled');};
-  const toggleNotifications=async(enabled)=>{if(enabled){const permission=await Notifications.requestPermissionsAsync();if(!permission.granted){Alert.alert('Notifications disabled','Allow Vgrow notifications in Android Settings to receive market setup alerts.');return;}await ensureNotificationChannels();await SecureStore.setItemAsync('vgrow_notifications_enabled','enabled');setNotify(true);}else{await SecureStore.setItemAsync('vgrow_notifications_enabled','disabled');setNotify(false);}};
+  const toggleNotifications=async(enabled)=>{if(enabled){const permission=await Notifications.requestPermissionsAsync();if(!permission.granted){Alert.alert('Notifications disabled','Allow Vgrow notifications in Android Settings to receive market setup alerts.');return;}await ensureNotificationChannels();notificationBaselineRef.current=false;await SecureStore.setItemAsync('vgrow_notifications_enabled','enabled');setNotify(true);}else{notificationBaselineRef.current=false;await SecureStore.setItemAsync('vgrow_notifications_enabled','disabled');setNotify(false);try{await Notifications.cancelAllScheduledNotificationsAsync();}catch(e){}}};
   const openFyersAuthorization=async(url,service)=>{
    try{
     const supported=await Linking.canOpenURL(url);
@@ -428,7 +387,7 @@ export default function App(){
    }));
   };
   useEffect(()=>{if(appIsActive&&page==='settings')refreshFyersAuthorization();},[appIsActive,page]);
- useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady)return;const quotes={status:quoteStatus,quotes:Object.values(marketQuotes||{})};processMarketAlerts(selectedIndex,marketAnalysis,quotes,optionChain,scalpStrike,scalpType,centralDecision).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,analysisSymbol,selectedIndex,marketAnalysis,quoteStatus,marketQuotes,optionChain,scalpStrike,scalpType]);
+ useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady)return;if(!notificationBaselineRef.current){notificationBaselineRef.current=true;return;}processMarketAlerts(selectedIndex,marketAnalysis,breakoutRadar,scandleDecision,centralDecision,strikePulseResult,strikePulseSide).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,analysisSymbol,selectedIndex,marketAnalysis,breakoutRadar,scandleDecision,centralDecision,strikePulseResult,strikePulseSide]);
  useEffect(()=>{const id=setInterval(()=>setTime(new Date()),60000);return()=>clearInterval(id)},[]);
  useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_ai_performance_records_v1');if(active&&saved){const parsed=JSON.parse(saved);if(Array.isArray(parsed))setPerformanceRecords(parsed);}}catch(e){}finally{if(active)setPerformanceLoaded(true);}})();return()=>{active=false}},[]);
  useEffect(()=>{if(!performanceLoaded)return;SecureStore.setItemAsync('vgrow_ai_performance_records_v1',JSON.stringify(performanceRecords)).catch(()=>{});},[performanceRecords,performanceLoaded]);
@@ -963,8 +922,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  <Card title="FONT & DISPLAY"><AppText style={s.eyebrow}>APP FONT • 29 OPTIONS</AppText><View style={s.wrap}>{FONT_OPTIONS.map(name=><TouchableOpacity key={name} onPress={()=>setSelectedFont(name)} style={[s.chip,{borderColor:selectedFont===name?accent:'#77847766',backgroundColor:selectedFont===name?accent+'20':'transparent'}]}><AppText style={[s.chipText,{color:fg}]}>{name}{selectedFont===name?' ✓':''}</AppText></TouchableOpacity>)}</View><View style={{height:1,backgroundColor:'#77847733',marginVertical:10}}/><View style={s.split}><AppText style={s.settingTitle}>FONT SIZE</AppText><AppText style={s.accent}>{Math.round(fontScale*100)}%</AppText></View><View style={{flexDirection:'row',alignItems:'center',marginTop:10}}><TouchableOpacity onPress={()=>setFontScale(v=>Math.max(.8,Math.round((v-.05)*100)/100))} style={[s.chip,{borderColor:accent}]}><AppText style={[s.chipText,{color:fg}]}>A−</AppText></TouchableOpacity><View style={{flex:1,height:7,backgroundColor:'#77847744',borderRadius:8,overflow:'hidden'}}><View style={{height:7,width:((fontScale-.8)/.6*100)+'%',backgroundColor:accent,borderRadius:8}}/></View><TouchableOpacity onPress={()=>setFontScale(v=>Math.min(1.4,Math.round((v+.05)*100)/100))} style={[s.chip,{borderColor:accent,marginLeft:8}]}><AppText style={[s.chipText,{color:fg}]}>A+</AppText></TouchableOpacity></View><AppText style={s.settingDesc}>Font size: 80% – 140%</AppText></Card>
  <Card title="INDEX LIVE SUBSCRIPTION CONTROL"><AppText style={s.settingDesc}>NIFTY 50 कायम ON राहील. इतर indices चे FYERS WebSocket live subscriptions गरजेनुसार बंद/पुन्हा सुरू करा. OFF केल्यावर त्या index चे नवीन live ticks थांबतील; ON केल्यावर पुन्हा सुरू होतील.</AppText>{[["BANKNIFTY","BANK NIFTY"],["FINNIFTY","FINNIFTY"],["SENSEX","SENSEX"]].map(([index,label])=><View key={index} style={s.setting}><View style={{flex:1,paddingRight:12}}><AppText style={s.settingTitle}>{label}</AppText><AppText style={s.settingDesc}>{indexSubscriptionEnabled[index]===false?"SUBSCRIPTION PAUSED":"LIVE SUBSCRIPTION ON"}</AppText></View><Switch value={indexSubscriptionReady&&indexSubscriptionEnabled[index]!==false} onValueChange={value=>toggleIndexSubscription(index,value)} disabled={!indexSubscriptionReady} trackColor={{true:accent}}/></View>)}<View style={[s.setting,{borderTopWidth:1,borderTopColor:accent+"33",paddingTop:10}]}><View style={{flex:1}}><AppText style={s.settingTitle}>NIFTY 50</AppText><AppText style={s.settingDesc}>ALWAYS ON • LOCKED</AppText></View><Switch value={true} disabled trackColor={{true:accent}}/></View></Card>
  <Card title="INDEX CALCULATION CONTROL"><AppText style={s.settingDesc}>प्रत्येक इंडेक्सचे AI calculations स्वतंत्रपणे ON/OFF करा. OFF केल्यावर AI निर्णय, Next Candle Probability, alerts आणि performance calculations थांबतील. Live data आणि WebSocket subscription सुरूच राहतील.</AppText>{['NIFTY','BANKNIFTY','FINNIFTY','SENSEX'].map(index=><View key={index} style={s.setting}><View style={{flex:1,paddingRight:12}}><AppText style={s.settingTitle}>{index}</AppText><AppText style={s.settingDesc}>{indexCalculationEnabled[index]===false?'AI calculations paused':'AI calculations enabled'}</AppText></View><Switch value={indexCalculationReady&&indexCalculationEnabled[index]!==false} onValueChange={value=>toggleIndexCalculation(index,value)} disabled={!indexCalculationReady} trackColor={{true:accent}}/></View>)}</Card>
- <Card title="SECURITY & ALERTS"><View style={s.setting}><View style={{flex:1,paddingRight:12}}><AppText style={s.settingTitle}>{t.notify}</AppText><AppText style={s.settingDesc}>Enable or disable Vgrow market notifications.</AppText></View><Switch value={notify} onValueChange={toggleNotifications} trackColor={{true:accent}}/></View>{notify&&<View style={[s.box,{padding:12,marginTop:8}]}><AppText style={s.settingTitle}>MARKET NOTIFICATION TYPES</AppText>{NOTIFICATION_TYPES.map(([key,label,desc])=><View key={key} style={[s.setting,{paddingVertical:8}]}><View style={{flex:1,paddingRight:8}}><AppText style={s.settingTitle}>{label}</AppText><AppText style={s.settingDesc}>{desc}</AppText></View><Switch value={!!notifyPrefs[key]} onValueChange={v=>updateNotifyPref(key,v)} trackColor={{true:accent}}/><TouchableOpacity onPress={()=>previewNotification(key,label)} style={[s.chip,{borderColor:accent,marginLeft:7,paddingVertical:6}]}><AppText style={[s.chipText,{color:accent}]}>TEST</AppText></TouchableOpacity></View>)}<View style={s.setting}><AppText style={s.settingTitle}>Sound</AppText><Switch value={notifySound} onValueChange={updateNotifySound} trackColor={{true:accent}}/></View><View style={s.setting}><AppText style={s.settingTitle}>Vibration</AppText><Switch value={notifyVibration} onValueChange={updateNotifyVibration} trackColor={{true:accent}}/></View><AppText style={s.settingDesc}>Each type has its own Android notification channel. You can customize its tone in Android notification settings.</AppText></View>}<View style={s.setting}><View style={{flex:1,paddingRight:12}}><AppText style={s.settingTitle}>{t.finger}</AppText><AppText style={s.settingDesc}>Biometric support is not connected yet</AppText></View><Switch value={finger} onValueChange={toggleFingerprint} trackColor={{true:accent}}/></View><AppText style={s.settingDesc}>{finger?'Biometric lock enabled. Vgrow will request device authentication when opened.':'Enable secure device fingerprint/biometric authentication for Vgrow.'}</AppText></Card>
- <Card title="FYERS AUTHORIZATION">
+ <Card title="SECURITY & ALERTS"><View style={s.setting}><View style={{flex:1,paddingRight:12}}><AppText style={s.settingTitle}>{t.notify}</AppText><AppText style={s.settingDesc}>Master switch: OFF pauses all five alerts. Signals that occur while OFF will not be queued.</AppText></View><Switch value={notify} onValueChange={toggleNotifications} trackColor={{true:accent}}/></View>{notify&&<View style={[s.box,{padding:12,marginTop:8}]}><AppText style={s.settingTitle}>ONLY THESE 5 MARKET ALERTS</AppText>{NOTIFICATION_TYPES.map(([key,label,desc])=><View key={key} style={[s.setting,{paddingVertical:8}]}><View style={{flex:1,paddingRight:8}}><AppText style={s.settingTitle}>{label}</AppText><AppText style={s.settingDesc}>{desc}</AppText></View><Switch value={!!notifyPrefs[key]} onValueChange={v=>updateNotifyPref(key,v)} trackColor={{true:accent}}/></View>)}<View style={s.setting}><AppText style={s.settingTitle}>Sound</AppText><Switch value={notifySound} onValueChange={updateNotifySound} trackColor={{true:accent}}/></View><View style={s.setting}><AppText style={s.settingTitle}>Vibration</AppText><Switch value={notifyVibration} onValueChange={updateNotifyVibration} trackColor={{true:accent}}/></View><AppText style={s.settingDesc}>Each alert has its own 5-minute cooldown. When you turn alerts ON, the current signal is used as a baseline and is not replayed.</AppText></View>}<View style={s.setting}><View style={{flex:1,paddingRight:12}}><AppText style={s.settingTitle}>{t.finger}</AppText><AppText style={s.settingDesc}>Biometric support is not connected yet</AppText></View><Switch value={finger} onValueChange={toggleFingerprint} trackColor={{true:accent}}/></View><AppText style={s.settingDesc}>{finger?'Biometric lock enabled. Vgrow will request device authentication when opened.':'Enable secure device fingerprint/biometric authentication for Vgrow.'}</AppText></Card><Card title="FYERS AUTHORIZATION">
   <AppText style={s.settingDesc}>Authorize each FYERS service separately. After returning to Vgrow, open Settings to refresh the status. Read-only access only; order execution remains disabled.</AppText>
   <View style={[s.setting,{marginTop:8}]}><View style={{flex:1,paddingRight:10}}><AppText style={s.settingTitle}>MAIN BACKEND</AppText><AppText style={[s.settingDesc,{color:fyersAuthStatus.main==='authorized'?'#20C779':fyersAuthStatus.main==='unavailable'?'#F4B942':muted}]}>{fyersAuthStatus.main==='authorized'?'AUTHORIZED':fyersAuthStatus.main==='unauthorized'?'NOT AUTHORIZED':fyersAuthStatus.main==='not_configured'?'NOT CONFIGURED':fyersAuthStatus.main==='unavailable'?'STATUS UNAVAILABLE':'CHECKING STATUS'}</AppText></View><TouchableOpacity onPress={()=>openFyersAuthorization('https://fyers-smart-ai-1.onrender.com/fyers/login','Main Backend')} style={[s.chip,{borderColor:accent,backgroundColor:accent+'18'}]}><AppText style={[s.chipText,{color:accent}]}>AUTHORIZE</AppText></TouchableOpacity></View>
   <View style={[s.setting,{marginTop:5}]}><View style={{flex:1,paddingRight:10}}><AppText style={s.settingTitle}>OPTION CHAIN SERVICE</AppText><AppText style={[s.settingDesc,{color:fyersAuthStatus.option==='authorized'?'#20C779':fyersAuthStatus.option==='unavailable'?'#F4B942':muted}]}>{fyersAuthStatus.option==='authorized'?'AUTHORIZED':fyersAuthStatus.option==='unauthorized'?'NOT AUTHORIZED':fyersAuthStatus.option==='not_configured'?'NOT CONFIGURED':fyersAuthStatus.option==='unavailable'?'STATUS UNAVAILABLE':'CHECKING STATUS'}</AppText></View><TouchableOpacity onPress={()=>openFyersAuthorization('https://vgrow-option-chain.onrender.com/fyers/login','Option Chain')} style={[s.chip,{borderColor:accent,backgroundColor:accent+'18'}]}><AppText style={[s.chipText,{color:accent}]}>AUTHORIZE</AppText></TouchableOpacity></View>
