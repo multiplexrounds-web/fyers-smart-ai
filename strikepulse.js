@@ -33,13 +33,13 @@ function getGreeks(row,spot,strike,type,years,rate){
  const estimated=calcGreeks({spot,strike,type,ivPercent,years,rate});
  return estimated?{...estimated,source:'ESTIMATED'}:null;
 }
-function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMove=100,hours=3,deltaIV=0,rate=0.07,now=new Date()}){
+function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMove=100,hours=3,deltaIV=0,rate=0.07,now=new Date(),lotSizeOverride=null}){
  const s=num(spot),a=num(atm),expiryDate=expiryTime(expiry);
  const remaining=expiryDate?Math.max(0,(expiryDate.getTime()-now.getTime())/31557600000):null;
  const stepMap={NIFTY:50,BANKNIFTY:100,FINNIFTY:50,SENSEX:100};
  const step=stepMap[selectedIndex]||50;
  const lotMap={NIFTY:65,BANKNIFTY:30,FINNIFTY:60,SENSEX:20};
- const lotSize=lotMap[selectedIndex]||null;
+ const lotSize=num(lotSizeOverride)||lotMap[selectedIndex]||null;
  if(!(s>0&&a>0&&remaining>0&&lotSize>0))return {rows:[],lotSize,expiryReady:!!(remaining>0),reason:remaining===null?'Expiry date unavailable':remaining<=0?'Expiry has passed':'Spot or ATM data unavailable'};
  const specs=[
   {type:'CE',kind:'ITM',strike:a-step},{type:'CE',kind:'ATM',strike:a},{type:'CE',kind:'OTM',strike:a+step},
