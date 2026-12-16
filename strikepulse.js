@@ -27,7 +27,7 @@ function calcGreeks({spot,strike,type,ivPercent,years,rate=0.07}){
 function getGreeks(row,spot,strike,type,years,rate){
  const vals={delta:num(row?.delta),gamma:num(row?.gamma),theta:num(row?.theta),vega:num(row?.vega),iv:num(row?.iv??row?.implied_volatility)};
  const complete=Object.values(vals).every(v=>v!==null);
- if(complete)return {...vals,source:'FYERS'};
+ if(complete)return {...vals,iv:vals.iv>0&&vals.iv<=1?vals.iv*100:vals.iv,source:'FYERS'};
  const rawIv=vals.iv;
  const ivPercent=rawIv===null?null:(rawIv>0&&rawIv<=1?rawIv*100:rawIv);
  const estimated=calcGreeks({spot,strike,type,ivPercent,years,rate});
