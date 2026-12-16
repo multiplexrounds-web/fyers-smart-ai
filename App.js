@@ -5,7 +5,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { analyzeBreakout } from './breakout_intelligence';
 import { buildBreakoutRadar } from './breakout_radar';
-import { buildStrikePulse } from './strikepulse';
+import { buildStrikePulse, buildOptionGreeks } from './strikepulse';
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});
 const NOTIFICATION_TYPES=[['trade','AI Smart Trade Decision','BUY CE / BUY PE signals'],['breakout','Breakout / Breakdown','Confirmed market breakouts'],['option','Option Chain AI','Smart Money OI and trap alerts'],['levels','Support & Resistance','Important level alerts'],['sentiment','Market Sentiment','Bullish / Bearish changes'],['scalping','AI Smart Scalping','New valid scalping setups']];
