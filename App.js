@@ -271,29 +271,30 @@ export default function App(){
  const optionVega=greekReady('vega')?greekValue('vega'):null;
  // AI STRIKE derives picks only from the existing read-only option-chain snapshot.
  const aiStrikePicks=useMemo(()=>{
-  const num=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):null;
+  const num=(...values)=>{for(const value of values){if(value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value)))return Number(value);}return null;};
+  const normalize=row=>{
+   const greek=optionGreeksByContract.get(Number(row.strike_price)+'|'+String(row.option_type||'').toUpperCase())?.greeks||{};
+   return {...row,ltp:num(row.ltp,row.last_price,row.last_traded_price,row.premium),oi:num(row.oi,row.open_interest),volume:num(row.volume,row.vol_traded_today,row.traded_volume),bid:num(row.bid,row.bid_price),ask:num(row.ask,row.ask_price),delta:num(row.delta,greek.delta),gamma:num(row.gamma,greek.gamma),theta:num(row.theta,greek.theta),vega:num(row.vega,greek.vega),iv:num(row.iv,row.implied_volatility,greek.iv)};
+  };
   const scoreRow=(row,rows)=>{
-   const ltp=num(row.ltp),oi=num(row.oi),volume=num(row.volume),delta=num(row.delta),gamma=num(row.gamma),theta=num(row.theta),bid=num(row.bid),ask=num(row.ask);
+   const {ltp,oi,volume,delta,gamma,theta,bid,ask}=row;
    if(ltp===null||ltp<=0||oi===null||oi<=0||volume===null||volume<=0)return null;
    const parts=[];
-   if(delta!==null){const absDelta=Math.abs(delta);parts.push({score:Math.max(0,35-Math.abs(absDelta-0.625)*140),weight:35});}
-   const gammaValues=rows.map(x=>num(x.gamma)).filter(x=>x!==null&&x>=0);
-   const maxGamma=gammaValues.length?Math.max(...gammaValues):null;
-   if(gamma!==null&&maxGamma!==null&&maxGamma>0)parts.push({score:30*Math.max(0,gamma)/maxGamma,weight:30});
+   if(delta!==null)parts.push({score:Math.max(0,35-Math.abs(Math.abs(delta)-0.625)*140),weight:35});
+   const gammaValues=rows.map(x=>x.gamma).filter(x=>x!==null&&x>=0),maxGamma=gammaValues.length?Math.max(...gammaValues):null;
+   if(gamma!==null&&maxGamma!==null&&maxGamma>0)parts.push({score:30*gamma/maxGamma,weight:30});
    if(theta!==null)parts.push({score:Math.max(0,20-Math.abs(theta)*2),weight:20});
    const spread=bid!==null&&ask!==null&&bid>0&&ask>=bid?ask-bid:null;
    const spreadScore=spread===null?null:Math.max(0,15*(1-Math.min(1,spread/Math.max(0.15,ltp*0.02))));
-   const oiMax=Math.max(0,...rows.map(x=>num(x.oi)||0));
+   const oiMax=Math.max(0,...rows.map(x=>x.oi||0));
    if(spreadScore!==null&&oiMax>0)parts.push({score:spreadScore*(0.5+0.5*Math.min(1,oi/oiMax)),weight:15});
-   const availableWeight=parts.reduce((sum,p)=>sum+p.weight,0);
-   const score=availableWeight?Math.round(parts.reduce((sum,p)=>sum+p.score,0)/availableWeight*100):null;
-   const move=row.option_type==='CE'?25:-25;
-   const gain=delta!==null&&gamma!==null&&theta!==null?delta*move+0.5*gamma*move*move+theta*(5/60):null;
+   const availableWeight=parts.reduce((sum,p)=>sum+p.weight,0),score=availableWeight?Math.round(parts.reduce((sum,p)=>sum+p.score,0)/availableWeight*100):null;
+   const move=row.option_type==='CE'?25:-25,gain=delta!==null&&gamma!==null&&theta!==null?delta*move+0.5*gamma*move*move+theta*(5/60):null;
    return {row,score,gain,roi:gain===null?null:gain/ltp*100,greeksStatus:delta!==null&&gamma!==null&&theta!==null?'complete':'partial',distance:Math.abs(Number(row.strike_price)-Number(optionSpot||row.strike_price))};
   };
-  const candidates=type=>{const rows=optionValidRows.filter(x=>x.option_type===type);return rows.map(x=>scoreRow(x,rows)).filter(Boolean).sort((a,b)=>(b.score??-1)-(a.score??-1)||a.distance-b.distance);};
+  const candidates=type=>{const rows=optionValidRows.filter(x=>String(x.option_type).toUpperCase()===type).map(normalize);return rows.map(x=>scoreRow(x,rows)).filter(Boolean).sort((a,b)=>(b.score??-1)-(a.score??-1)||a.distance-b.distance);};
   return {ce:candidates('CE')[0]||null,pe:candidates('PE')[0]||null};
- },[optionValidRows,optionSpot]);
+ },[optionValidRows,optionSpot,optionGreeksByContract]);
  const aiStrikeCE=aiStrikePicks.ce,aiStrikePE=aiStrikePicks.pe;
  const aiStrikeReady=optionChainStatus==='live'&&!!aiStrikeCE&&!!aiStrikePE;
  const straddle=Number(atmCall?.ltp)>0&&Number(atmPut?.ltp)>0?Number(atmCall.ltp)+Number(atmPut.ltp):null;
@@ -817,13 +818,9 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <Row label="Target" value={radarTradeOpportunity?.target!=null?Number(radarTradeOpportunity.target).toFixed(2):radarTradeOpportunity?.target_reason||'--'}/>
   </View>
  </Card>
- <Card title="SMART AI TRADE DECISION" extra={<AppText style={tradeDecisionReady?s.green:s.accent}>{tradeDecisionReady?'AI + OPTION CHAIN':'DATA PENDING'}</AppText>}><AppText style={{fontSize:26,fontWeight:"900",color:homeTradeDecision==='BUY CE'?green:homeTradeDecision==='BUY PE'?'#F06B72':accent,textAlign:"center",padding:8}}>{homeTradeDecision}</AppText><AppText style={s.settingDesc}>{homeTradeReason} Read-only signal; no orders are placed.</AppText><Row label="Market bias" value={aiReady?aiValue(aiAnalysis.market_bias):'--'}/><Row label="Direction" value={aiReady?aiValue(aiAnalysis.direction):'--'}/><Row label="Option-chain PCR" value={livePcr===null?'--':livePcr.toFixed(3)}/><Row label="Breakout / breakdown" value={aiReady?aiValue(centralBreakoutStatus):'--'}/><Row label="Support / resistance" value={aiReady?showMetric(centralSupport)+' / '+showMetric(centralResistance):'--'}/><Row label="AI confidence (heuristic)" value={aiReady?aiValue(aiAnalysis.confidence)+'%':'--'}/><Row label="Risk" value={riskScore===null?'--':aiValue(aiAnalysis.risk_level)}/></Card><Card title="AI ANALYSIS" extra={<AppText style={aiReady?s.green:s.accent}>{aiReady?'FYERS LIVE':'DATA PENDING'}</AppText>}><Row label="Market direction" value={aiReady?aiValue(aiAnalysis.direction):'--'}/><Row label="Next candle UP probability" value={aiReady?aiValue(aiAnalysis.next_candle_up_probability)+'%':'--'}/><Row label="Next candle DOWN probability" value={aiReady?aiValue(aiAnalysis.next_candle_down_probability)+'%':'--'}/><Row label="AI confidence" value={aiReady?aiValue(aiAnalysis.confidence)+'%':'--'}/><View style={s.split}><AppText style={s.rowLabel}>RISK METER</AppText><AppText style={s.accent}>{riskScore===null?'WAITING FOR DATA':riskLevel+' • '+Math.round(riskScore)+'/100'}</AppText></View><View style={s.barTrack}><View style={[s.barFill,{width:riskScore===null?'0%':riskScore+'%'}]}/></View></Card>
- <Card title={t.indicators}><View style={s.marketGrid}>{[{name:'RSI',value:showMetric(analysisIndicators.rsi14)},{name:'MACD',value:showMetric(analysisIndicators.macd,4)},{name:'VWAP',value:showMetric(analysisIndicators.vwap)},{name:'EMA 20 / 50',value:showMetric(analysisIndicators.ema20)+' / '+showMetric(analysisIndicators.ema50)},{name:'SUPERTREND',value:showMetric(analysisIndicators.supertrend)},{name:'VOLUME',value:showMetric(analysisIndicators.volume,0)}].map(x=><View key={x.name} style={{width:'48%',paddingVertical:9}}><View style={{flexDirection:"row",alignItems:"center"}}><AppText style={s.rowLabel}>{x.name}</AppText><InfoButton label={x.name}/></View><AppText style={[s.value,{marginTop:5}]}>{x.value}</AppText></View>)}</View></Card>
-
-
- </>:page==='ai'?<>
+ <Card title="SMART AI TRADE DECISION" extra={<AppText style={tradeDecisionReady?s.green:s.accent}>{tradeDecisionReady?'AI + OPTION CHAIN':'DATA PENDING'}</AppText>}><AppText style={{fontSize:26,fontWeight:"900",color:homeTradeDecision==='BUY CE'?green:homeTradeDecision==='BUY PE'?'#F06B72':accent,textAlign:"center",padding:8}}>{homeTradeDecision}</AppText><AppText style={s.settingDesc}>{homeTradeReason} Read-only signal; no orders are placed.</AppText><Row label="Market bias" value={aiReady?aiValue(aiAnalysis.market_bias):'--'}/><Row label="Direction" value={aiReady?aiValue(aiAnalysis.direction):'--'}/><Row label="Option-chain PCR" value={livePcr===null?'--':livePcr.toFixed(3)}/><Row label="Breakout / breakdown" value={aiReady?aiValue(centralBreakoutStatus):'--'}/><Row label="Support / resistance" value={aiReady?showMetric(centralSupport)+' / '+showMetric(centralResistance):'--'}/><Row label="AI confidence (heuristic)" value={aiReady?aiValue(aiAnalysis.confidence)+'%':'--'}/><Row label="Risk" value={riskScore===null?'--':aiValue(aiAnalysis.risk_level)}/></Card></>:page==='ai'?<>
  <Card title="AI MARKET ANALYSIS" extra={<AppText style={aiReady?s.green:s.accent}>{aiReady?'LIVE':'PENDING'}</AppText>}><Row label="Market bias" value={aiValue(centralDecision?.tool_contexts?.trend_detection?.signal||centralDecision?.market_bias||aiAnalysis.market_bias)}/><Row label="Market direction" value={aiValue(aiAnalysis.direction)}/><Row label="Breakout / breakdown" value={aiValue(centralBreakoutStatus)}/><Row label="Next 5 minute outlook" value={aiValue(aiAnalysis.next_5m_outlook)}/><Row label="Next candle UP probability" value={aiReady?aiValue(aiAnalysis.next_candle_up_probability)+'%':'--'}/><Row label="Next candle DOWN probability" value={aiReady?aiValue(aiAnalysis.next_candle_down_probability)+'%':'--'}/><Row label="AI confidence (heuristic)" value={aiReady?aiValue(aiAnalysis.confidence)+'%':'--'}/><Row label="Risk score" value={centralRiskScore!==null&&centralRiskScore!==undefined?aiValue(centralRiskScore)+'/100 • '+aiRiskLevel(centralRiskScore):'--'}/><Row label="Bull trap" value={aiReady?(aiAnalysis.bull_trap?'DETECTED':'Not detected'):'--'}/><Row label="Bear trap" value={aiReady?(aiAnalysis.bear_trap?'DETECTED':'Not detected'):'--'}/><Row label="Option chain OI / IV" value={aiValue(aiAnalysis.option_chain_status)}/><Row label="CE / PE decision" value={homeTradeDecision}/><Row label="Central Engine reason" value={centralDecision?.smart_trade_reason||"Waiting for central decision context"}/><AppText style={s.settingDesc}>Rule-based scoring from verified FYERS candles. Probabilities are heuristic estimates, not calibrated forecasts. {aiAnalysis.trade_signal_note||'Waiting for verified data.'}</AppText></Card>
-<Card title="AI REASONS">{(aiAnalysis.reasons||[]).length?(aiAnalysis.reasons||[]).map((reason,i)=><Row key={i} label={'• '+reason}/>):<AppText style={s.settingDesc}>Reasons will appear after verified candle analysis is available.</AppText>}</Card>
+
 
 
  </>:page==='scalping'?<>
