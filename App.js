@@ -47,6 +47,42 @@ async function notifyOnStateChange(type,state,title,body,notifyWait=false){
  if(state==='WAIT'&&!notifyWait)return false;
  return sendMarketAlert(type,title,body,type+':'+state+':'+Date.now());
 }
+const INFO={
+ 'LIVE MARKET':['Live Market','Shows real-time index and price movement from the connected broker.','कनेक्ट केलेल्या ब्रोकरकडून बाजाराचे थेट भाव आणि हालचाल दाखवतो.'],
+ 'MARKET SENTIMENT':['Market Sentiment','Summarizes whether overall market participation is bullish, bearish or neutral.','एकूण बाजारात तेजी, मंदी की तटस्थ वातावरण आहे हे सांगतो.'],
+ 'AI ANALYSIS':['AI Analysis','Combines verified price, volume, trend and indicator data to explain the market setup.','पडताळलेले भाव, व्हॉल्यूम, ट्रेंड आणि इंडिकेटर्स एकत्र करून बाजाराचे विश्लेषण करतो.'],
+ 'SUPPORT & RESISTANCE':['Support & Resistance','Identifies price zones where demand or supply may slow or reverse price movement.','ज्या भावाच्या पातळीवर खरेदी किंवा विक्रीमुळे भाव थांबू किंवा वळू शकतो ते स्तर शोधतो.'],
+ 'TECHNICAL INDICATORS':['Technical Indicators','Uses mathematical calculations on price and volume to assess trend, momentum and participation.','भाव आणि व्हॉल्यूमच्या गणनेतून ट्रेंड, वेग आणि बाजारातील सहभाग समजतो.'],
+ 'RSI':['Relative Strength Index (RSI)','Measures momentum on a 0–100 scale; commonly used to assess overbought and oversold conditions.','0 ते 100 स्केलवर भावाचा वेग मोजतो; Overbought आणि Oversold स्थिती समजण्यास मदत करतो.'],
+ 'MACD':['MACD','Compares moving averages to assess trend direction, momentum and possible crossovers.','Moving Average ची तुलना करून ट्रेंड, मोमेंटम आणि संभाव्य क्रॉसओव्हर दाखवतो.'],
+ 'VWAP':['VWAP','Volume Weighted Average Price; shows the average traded price weighted by volume.','व्हॉल्यूमनुसार भारित सरासरी भाव दाखवतो; बाजारातील सरासरी व्यवहारभाव समजतो.'],
+ 'EMA 20 / 50':['EMA 20 / 50','Exponential moving averages that give more weight to recent prices and help identify trend direction.','अलीकडील भावांना जास्त महत्त्व देणाऱ्या सरासरी रेषा; ट्रेंडची दिशा ओळखण्यास मदत करतात.'],
+ 'SUPERTREND':['Supertrend','A volatility-based trend indicator that can help identify trend direction and trailing levels.','Volatility वर आधारित ट्रेंड इंडिकेटर; ट्रेंडची दिशा आणि संभाव्य trailing level दाखवतो.'],
+ 'VOLUME':['Volume','Shows how many units or contracts traded; helps judge participation behind a price move.','किती शेअर्स किंवा कॉन्ट्रॅक्ट्सचा व्यवहार झाला ते दाखवतो; भावाच्या हालचालीमागील सहभाग समजतो.'],
+ 'RISK METER':['Risk Meter','Combines volatility, trend stability and momentum to describe market risk.','Volatility, ट्रेंडची स्थिरता आणि momentum एकत्र करून बाजारातील जोखीम दाखवतो.'],
+ 'BULLISH / BEARISH / SIDEWAYS':['Market Bias','Classifies the prevailing market structure as bullish, bearish or sideways using multiple signals.','अनेक संकेतांच्या आधारे बाजार तेजीचा, मंदीचा की मर्यादित रेंजमध्ये आहे हे ठरवतो.'],
+ 'CALL WRITING / UNWINDING':['Call Writing / Unwinding','Uses changes in call open interest with price and volume to detect writing or position closure.','Call OI मधील बदल, भाव आणि व्हॉल्यूम पाहून नवीन writing किंवा positions बंद होणे ओळखतो.'],
+ 'PUT WRITING / UNWINDING':['Put Writing / Unwinding','Uses changes in put open interest with price and volume to detect writing or position closure.','Put OI मधील बदल, भाव आणि व्हॉल्यूम पाहून writing किंवा positions बंद होणे ओळखतो.'],
+ 'FRESH LONG POSITIONS':['Fresh Long Positions','Looks for rising price, rising open interest and supporting volume as a possible fresh-long clue.','भाव आणि OI वाढणे तसेच व्हॉल्यूमचा आधार यावरून नवीन Long positions चा संकेत शोधतो.'],
+ 'FRESH SHORT POSITIONS':['Fresh Short Positions','Looks for falling price with rising open interest and supporting volume as a possible fresh-short clue.','भाव घसरणे आणि OI वाढणे यावरून नवीन Short positions चा संकेत शोधतो.'],
+ 'PCR':['Put Call Ratio (PCR)','Compares put open interest or volume with calls to gauge options positioning; not a standalone signal.','Put आणि Call OI किंवा Volume ची तुलना करून options मधील positioning समजतो; हा एकटाच निर्णयाचा संकेत नाही.'],
+ 'MAX PAIN':['Max Pain','Estimates the strike at which option buyers collectively may have the greatest expiration loss, based on open interest.','Open Interest वरून expiry वेळी option buyers चे एकत्रित नुकसान सर्वाधिक होऊ शकणारा strike अंदाजतो.'],
+ 'IV & OPTION GREEKS':['IV & Option Greeks','IV estimates expected volatility; Delta, Gamma, Theta and Vega describe option-price sensitivities.','IV अपेक्षित volatility दर्शवते; Delta, Gamma, Theta आणि Vega option च्या भावातील संवेदनशीलता दाखवतात.'],
+ 'DELTA':['Delta','Estimates how much an option price may change for a one-point move in the underlying.','Underlying च्या 1 point हालचालीमुळे option चा भाव किती बदलू शकतो याचा अंदाज.'],
+ 'GAMMA':['Gamma','Measures how quickly an option’s Delta changes as the underlying price moves.','Underlying चा भाव बदलल्यावर Delta किती वेगाने बदलतो ते मोजतो.'],
+ 'THETA':['Theta','Estimates the option premium lost to the passage of time, all else equal.','इतर घटक स्थिर असताना वेळ गेल्यामुळे option premium किती कमी होऊ शकतो ते दर्शवतो.'],
+ 'VEGA':['Vega','Measures option-price sensitivity to a change in implied volatility.','Implied Volatility बदलल्यास option चा भाव किती बदलू शकतो ते मोजतो.'],
+ 'BULL TRAP DETECTION':['Bull Trap','Looks for a failed upside breakout that quickly falls back below the breakout level.','वरचा breakout टिकत नाही आणि भाव पुन्हा breakout level खाली येतो का ते शोधतो.'],
+ 'BEAR TRAP DETECTION':['Bear Trap','Looks for a failed downside breakdown that quickly recovers above the breakdown level.','खालचा breakdown टिकत नाही आणि भाव पुन्हा breakdown level वर येतो का ते शोधतो.'],
+ 'BREAKOUT':['Breakout Detection','Checks whether price moves above resistance with supporting volume and follow-through.','भाव resistance च्या वर पुरेशा व्हॉल्यूमसह टिकतो का ते तपासतो.'],
+ 'BREAKDOWN':['Breakdown Detection','Checks whether price moves below support with supporting volume and follow-through.','भाव support च्या खाली पुरेशा व्हॉल्यूमसह टिकतो का ते तपासतो.'],
+ 'SMART MONEY & OI DETECTION':['Smart Money & OI Detection','Highlights unusual open-interest and volume changes alongside price action; it cannot identify an institution with certainty.','भावासोबत OI आणि Volume मधील असामान्य बदल दाखवतो; यावरून कोणती संस्था व्यवहार करते हे निश्चित कळत नाही.'],
+ 'NEXT 5 MINUTE OUTLOOK':['Next 5-Minute Outlook','Estimates a probability-based short-term direction from available signals; it is not a guarantee.','उपलब्ध संकेतांवरून पुढील 5 मिनिटांची संभाव्य दिशा मोजतो; ही खात्री नसते.'],
+ 'AI CONFIDENCE':['AI Confidence','Shows how strongly the available, validated signals agree; it is not a profit probability.','उपलब्ध आणि पडताळलेल्या संकेतांमध्ये किती एकमत आहे ते दाखवतो; हा नफ्याचा probability नाही.'],
+ 'MARKET BIAS':['Market Bias','Summarizes the dominant directional tendency from trend, momentum and market breadth.','Trend, Momentum आणि Market Breadth वरून बाजाराची प्रमुख दिशा सांगतो.'],
+ 'FALL / DOWNSIDE MOVE':['Fall / Downside Move','Detects weakening price structure and downside momentum using price, volume and support levels.','भाव, व्हॉल्यूम आणि Support पाहून घसरणीची रचना व मंदीचा वेग ओळखतो.'],
+ 'TRADE DECISION':['Smart AI Trade Decision','Combines trend, momentum, volume, sentiment, option-chain data, support/resistance and risk. It returns CALL CE, CALL PE or WAIT only when verified live data and rules are available.','Trend, Momentum, Volume, Sentiment, Option Chain, Support/Resistance आणि Risk एकत्र तपासतो. पडताळलेला Live Data आणि नियम उपलब्ध असतील तेव्हाच CALL CE, CALL PE किंवा WAIT निर्णय देतो.']
+ };
 async function processMarketAlerts(index,analysis,quotes,optionChain,selectedStrike,selectedType,centralDecision){
  if(analysis?.status!=='live'||analysis?.ai_analysis?.status!=='live')return;
  const ai=analysis.ai_analysis||{},candles=Array.isArray(analysis.candles)?analysis.candles:[];
@@ -651,42 +687,6 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  chartPanel:{minHeight:315,backgroundColor:bg,borderRadius:12,padding:12,justifyContent:'space-between',overflow:'hidden'},chartGrid:{position:'absolute',left:0,right:0,height:1,backgroundColor:'#82918420'},candleRow:{flexDirection:'row',alignItems:'stretch',justifyContent:'space-around',height:145,paddingHorizontal:3},candle:{width:8,borderRadius:2,position:'absolute'},wick:{width:2,position:'absolute',alignSelf:'center'},chartCaption:{color:muted,fontSize:9}
  }),[bg,card,accent,fg,muted]);
 
- const INFO={
- 'LIVE MARKET':['Live Market','Shows real-time index and price movement from the connected broker.','कनेक्ट केलेल्या ब्रोकरकडून बाजाराचे थेट भाव आणि हालचाल दाखवतो.'],
- 'MARKET SENTIMENT':['Market Sentiment','Summarizes whether overall market participation is bullish, bearish or neutral.','एकूण बाजारात तेजी, मंदी की तटस्थ वातावरण आहे हे सांगतो.'],
- 'AI ANALYSIS':['AI Analysis','Combines verified price, volume, trend and indicator data to explain the market setup.','पडताळलेले भाव, व्हॉल्यूम, ट्रेंड आणि इंडिकेटर्स एकत्र करून बाजाराचे विश्लेषण करतो.'],
- 'SUPPORT & RESISTANCE':['Support & Resistance','Identifies price zones where demand or supply may slow or reverse price movement.','ज्या भावाच्या पातळीवर खरेदी किंवा विक्रीमुळे भाव थांबू किंवा वळू शकतो ते स्तर शोधतो.'],
- 'TECHNICAL INDICATORS':['Technical Indicators','Uses mathematical calculations on price and volume to assess trend, momentum and participation.','भाव आणि व्हॉल्यूमच्या गणनेतून ट्रेंड, वेग आणि बाजारातील सहभाग समजतो.'],
- 'RSI':['Relative Strength Index (RSI)','Measures momentum on a 0–100 scale; commonly used to assess overbought and oversold conditions.','0 ते 100 स्केलवर भावाचा वेग मोजतो; Overbought आणि Oversold स्थिती समजण्यास मदत करतो.'],
- 'MACD':['MACD','Compares moving averages to assess trend direction, momentum and possible crossovers.','Moving Average ची तुलना करून ट्रेंड, मोमेंटम आणि संभाव्य क्रॉसओव्हर दाखवतो.'],
- 'VWAP':['VWAP','Volume Weighted Average Price; shows the average traded price weighted by volume.','व्हॉल्यूमनुसार भारित सरासरी भाव दाखवतो; बाजारातील सरासरी व्यवहारभाव समजतो.'],
- 'EMA 20 / 50':['EMA 20 / 50','Exponential moving averages that give more weight to recent prices and help identify trend direction.','अलीकडील भावांना जास्त महत्त्व देणाऱ्या सरासरी रेषा; ट्रेंडची दिशा ओळखण्यास मदत करतात.'],
- 'SUPERTREND':['Supertrend','A volatility-based trend indicator that can help identify trend direction and trailing levels.','Volatility वर आधारित ट्रेंड इंडिकेटर; ट्रेंडची दिशा आणि संभाव्य trailing level दाखवतो.'],
- 'VOLUME':['Volume','Shows how many units or contracts traded; helps judge participation behind a price move.','किती शेअर्स किंवा कॉन्ट्रॅक्ट्सचा व्यवहार झाला ते दाखवतो; भावाच्या हालचालीमागील सहभाग समजतो.'],
- 'RISK METER':['Risk Meter','Combines volatility, trend stability and momentum to describe market risk.','Volatility, ट्रेंडची स्थिरता आणि momentum एकत्र करून बाजारातील जोखीम दाखवतो.'],
- 'BULLISH / BEARISH / SIDEWAYS':['Market Bias','Classifies the prevailing market structure as bullish, bearish or sideways using multiple signals.','अनेक संकेतांच्या आधारे बाजार तेजीचा, मंदीचा की मर्यादित रेंजमध्ये आहे हे ठरवतो.'],
- 'CALL WRITING / UNWINDING':['Call Writing / Unwinding','Uses changes in call open interest with price and volume to detect writing or position closure.','Call OI मधील बदल, भाव आणि व्हॉल्यूम पाहून नवीन writing किंवा positions बंद होणे ओळखतो.'],
- 'PUT WRITING / UNWINDING':['Put Writing / Unwinding','Uses changes in put open interest with price and volume to detect writing or position closure.','Put OI मधील बदल, भाव आणि व्हॉल्यूम पाहून writing किंवा positions बंद होणे ओळखतो.'],
- 'FRESH LONG POSITIONS':['Fresh Long Positions','Looks for rising price, rising open interest and supporting volume as a possible fresh-long clue.','भाव आणि OI वाढणे तसेच व्हॉल्यूमचा आधार यावरून नवीन Long positions चा संकेत शोधतो.'],
- 'FRESH SHORT POSITIONS':['Fresh Short Positions','Looks for falling price with rising open interest and supporting volume as a possible fresh-short clue.','भाव घसरणे आणि OI वाढणे यावरून नवीन Short positions चा संकेत शोधतो.'],
- 'PCR':['Put Call Ratio (PCR)','Compares put open interest or volume with calls to gauge options positioning; not a standalone signal.','Put आणि Call OI किंवा Volume ची तुलना करून options मधील positioning समजतो; हा एकटाच निर्णयाचा संकेत नाही.'],
- 'MAX PAIN':['Max Pain','Estimates the strike at which option buyers collectively may have the greatest expiration loss, based on open interest.','Open Interest वरून expiry वेळी option buyers चे एकत्रित नुकसान सर्वाधिक होऊ शकणारा strike अंदाजतो.'],
- 'IV & OPTION GREEKS':['IV & Option Greeks','IV estimates expected volatility; Delta, Gamma, Theta and Vega describe option-price sensitivities.','IV अपेक्षित volatility दर्शवते; Delta, Gamma, Theta आणि Vega option च्या भावातील संवेदनशीलता दाखवतात.'],
- 'DELTA':['Delta','Estimates how much an option price may change for a one-point move in the underlying.','Underlying च्या 1 point हालचालीमुळे option चा भाव किती बदलू शकतो याचा अंदाज.'],
- 'GAMMA':['Gamma','Measures how quickly an option’s Delta changes as the underlying price moves.','Underlying चा भाव बदलल्यावर Delta किती वेगाने बदलतो ते मोजतो.'],
- 'THETA':['Theta','Estimates the option premium lost to the passage of time, all else equal.','इतर घटक स्थिर असताना वेळ गेल्यामुळे option premium किती कमी होऊ शकतो ते दर्शवतो.'],
- 'VEGA':['Vega','Measures option-price sensitivity to a change in implied volatility.','Implied Volatility बदलल्यास option चा भाव किती बदलू शकतो ते मोजतो.'],
- 'BULL TRAP DETECTION':['Bull Trap','Looks for a failed upside breakout that quickly falls back below the breakout level.','वरचा breakout टिकत नाही आणि भाव पुन्हा breakout level खाली येतो का ते शोधतो.'],
- 'BEAR TRAP DETECTION':['Bear Trap','Looks for a failed downside breakdown that quickly recovers above the breakdown level.','खालचा breakdown टिकत नाही आणि भाव पुन्हा breakdown level वर येतो का ते शोधतो.'],
- 'BREAKOUT':['Breakout Detection','Checks whether price moves above resistance with supporting volume and follow-through.','भाव resistance च्या वर पुरेशा व्हॉल्यूमसह टिकतो का ते तपासतो.'],
- 'BREAKDOWN':['Breakdown Detection','Checks whether price moves below support with supporting volume and follow-through.','भाव support च्या खाली पुरेशा व्हॉल्यूमसह टिकतो का ते तपासतो.'],
- 'SMART MONEY & OI DETECTION':['Smart Money & OI Detection','Highlights unusual open-interest and volume changes alongside price action; it cannot identify an institution with certainty.','भावासोबत OI आणि Volume मधील असामान्य बदल दाखवतो; यावरून कोणती संस्था व्यवहार करते हे निश्चित कळत नाही.'],
- 'NEXT 5 MINUTE OUTLOOK':['Next 5-Minute Outlook','Estimates a probability-based short-term direction from available signals; it is not a guarantee.','उपलब्ध संकेतांवरून पुढील 5 मिनिटांची संभाव्य दिशा मोजतो; ही खात्री नसते.'],
- 'AI CONFIDENCE':['AI Confidence','Shows how strongly the available, validated signals agree; it is not a profit probability.','उपलब्ध आणि पडताळलेल्या संकेतांमध्ये किती एकमत आहे ते दाखवतो; हा नफ्याचा probability नाही.'],
- 'MARKET BIAS':['Market Bias','Summarizes the dominant directional tendency from trend, momentum and market breadth.','Trend, Momentum आणि Market Breadth वरून बाजाराची प्रमुख दिशा सांगतो.'],
- 'FALL / DOWNSIDE MOVE':['Fall / Downside Move','Detects weakening price structure and downside momentum using price, volume and support levels.','भाव, व्हॉल्यूम आणि Support पाहून घसरणीची रचना व मंदीचा वेग ओळखतो.'],
- 'TRADE DECISION':['Smart AI Trade Decision','Combines trend, momentum, volume, sentiment, option-chain data, support/resistance and risk. It returns CALL CE, CALL PE or WAIT only when verified live data and rules are available.','Trend, Momentum, Volume, Sentiment, Option Chain, Support/Resistance आणि Risk एकत्र तपासतो. पडताळलेला Live Data आणि नियम उपलब्ध असतील तेव्हाच CALL CE, CALL PE किंवा WAIT निर्णय देतो.']
- };
  const searchMatches=featureSearch.trim()?Object.entries(INFO).filter(([key,item])=>(key+' '+item[0]+' '+item[1]).toLowerCase().includes(featureSearch.trim().toLowerCase())).slice(0,8):[];
  const showInfo=(label)=>{const key=String(label||'').toUpperCase();const item=INFO[key]||[String(label||'Information'),'Explains this feature and the data it uses.','या फीचरचे काम आणि ते वापरत असलेला डेटा समजावतो.'];Alert.alert(item[0],item[1]+'\\n\\nमराठी: '+item[2]);};
  const InfoButton=({label})=><TouchableOpacity onPress={()=>showInfo(label)} accessibilityRole="button" accessibilityLabel={'Information about '+label} style={{paddingHorizontal:5,paddingVertical:3,marginLeft:3,flexShrink:0}}><AppText style={{color:accent,fontSize:15,fontWeight:'900'}}>ⓘ</AppText></TouchableOpacity>;
