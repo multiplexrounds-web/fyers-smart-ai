@@ -84,10 +84,15 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
  const indexLotSizeFallback={NIFTY:65};
  const lotSize=num(lotSizeOverride)??num(indexLotSizeFallback[selectedIndex]);
  if(!(s>0&&a>0&&remaining>0))return {rows:[],lotSize,expiryReady:!!(remaining>0),reason:remaining===null?'Expiry date unavailable':remaining<=0?'Expiry has passed':'Spot or ATM data unavailable'};
- const specs=[
-  {type:'CE',kind:'ITM',strike:a-step},{type:'CE',kind:'ATM',strike:a},{type:'CE',kind:'OTM',strike:a+step},
-  {type:'PE',kind:'ITM',strike:a+step},{type:'PE',kind:'ATM',strike:a},{type:'PE',kind:'OTM',strike:a-step}
- ];
+ const specs=[];
+ const atmOffsets=[-2,-1,0,1,2,3];
+ for(const type of ['CE','PE']){
+  const itmDirection=type==='CE'?-1:1;
+  const otmDirection=-itmDirection;
+  for(let i=1;i<=6;i++)specs.push({type,kind:'ITM',strike:a+itmDirection*(i+2)*step});
+  atmOffsets.forEach(offset=>specs.push({type,kind:'ATM',strike:a+offset*step}));
+  for(let i=1;i<=6;i++)specs.push({type,kind:'OTM',strike:a+otmDirection*(i+3)*step});
+ }
  const out=specs.map(spec=>{
   const row=rows.find(x=>String(x.option_type).toUpperCase()===spec.type&&Math.abs(Number(x.strike_price)-spec.strike)<0.001);
   const premium=num(row?.ltp??row?.last_price??row?.premium);
@@ -97,7 +102,7 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
   if(!row||premium===null||premium<=0||!g||!(g.iv>0)||['delta','gamma','theta','vega'].some(k=>!Number.isFinite(g[k])))return {...spec,row:row||null,ready:false,reason:!row?'Contract missing':premium===null||premium<=0?'LTP unavailable':!g||!(g.iv>0)?'IV / expiry unavailable':'One or more Greeks unavailable'};
   const signedMove=(spec.type==='CE'?1:-1)*Math.abs(num(targetMove)??100);
   const targetPremium=Math.max(0.05,premium+g.delta*signedMove+0.5*g.gamma*signedMove*signedMove+g.theta*(Math.max(0,num(hours)??3)/24)+g.vega*(num(deltaIV)??0));
-  const selectedLots=Math.max(1,Math.min(2,Number(lots)||1));
+  const selectedLots=Math.max(1,Math.min(5,Number(lots)||1));
   const financialReady=lotSize!==null&&lotSize>0;
   const capital=financialReady?premium*lotSize*selectedLots:null;
   const fee=financialReady?60*selectedLots:null;
