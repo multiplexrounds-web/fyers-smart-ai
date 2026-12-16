@@ -222,7 +222,6 @@ export default function App(){
  const oiRank=(rows)=>[...rows].filter(x=>Number(x.oi)>0).sort((a,b)=>Number(b.oi)-Number(a.oi));
  const callOiRank=oiRank(optionCalls),putOiRank=oiRank(optionPuts);
  const callWall=callOiRank[0]||null,putWall=putOiRank[0]||null;
- const callWall=callOiRank[0]||null,putWall=putOiRank[0]||null;
  const callWall2=callOiRank[1]||null,putWall2=putOiRank[1]||null;
  const atmCall=optionAtm===null?null:optionCalls.find(x=>Number(x.strike_price)===Number(optionAtm));
  const atmPut=optionAtm===null?null:optionPuts.find(x=>Number(x.strike_price)===Number(optionAtm));
