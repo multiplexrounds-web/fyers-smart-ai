@@ -1,0 +1,75 @@
+/**
+ * StrikePulse calculations. Pure local calculations over the already-loaded
+ * read-only option-chain snapshot. No network, storage, or broker actions.
+ */
+const clamp=(v,min=0,max=100)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:min));
+const num=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+const erf=x=>{const sign=x<0?-1:1,a=Math.abs(x),t=1/(1+0.3275911*a);const y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-a*a);return sign*y;};
+const cdf=x=>0.5*(1+erf(x/Math.SQRT2));
+const pdf=x=>Math.exp(-0.5*x*x)/Math.sqrt(2*Math.PI);
+function expiryTime(value){
+ if(!value||value==='--')return null;
+ let d=null;
+ if(/^\d{4}-\d{2}-\d{2}/.test(String(value)))d=new Date(String(value).slice(0,10)+'T15:30:00');
+ else if(/^\d{2}-\d{2}-\d{4}$/.test(String(value))){const [dd,mm,yy]=String(value).split('-');d=new Date(Number(yy),Number(mm)-1,Number(dd),15,30,0);}
+ else d=new Date(value);
+ return Number.isFinite(d?.getTime())?d:null;
+}
+function calcGreeks({spot,strike,type,ivPercent,years,rate=0.07}){
+ if(!(spot>0&&strike>0&&ivPercent>0&&years>0))return null;
+ const sigma=ivPercent/100,root=Math.sqrt(years),d1=(Math.log(spot/strike)+(rate+0.5*sigma*sigma)*years)/(sigma*root),d2=d1-sigma*root,discount=Math.exp(-rate*years),density=pdf(d1);
+ const delta=type==='CE'?cdf(d1):cdf(d1)-1;
+ const gamma=density/(spot*sigma*root);
+ const theta=(type==='CE'?(-spot*density*sigma/(2*root)-rate*strike*discount*cdf(d2)):(-spot*density*sigma/(2*root)+rate*strike*discount*cdf(-d2)))/365;
+ const vega=spot*density*root/100;
+ return {delta,gamma,theta,vega,iv:ivPercent,d1,d2,source:'ESTIMATED'};
+}
+function getGreeks(row,spot,strike,type,years,rate){
+ const vals={delta:num(row?.delta),gamma:num(row?.gamma),theta:num(row?.theta),vega:num(row?.vega),iv:num(row?.iv??row?.implied_volatility)};
+ const complete=Object.values(vals).every(v=>v!==null);
+ if(complete)return {...vals,source:'FYERS'};
+ const rawIv=vals.iv;
+ const ivPercent=rawIv===null?null:(rawIv>0&&rawIv<=1?rawIv*100:rawIv);
+ const estimated=calcGreeks({spot,strike,type,ivPercent,years,rate});
+ return estimated?{...estimated,source:'ESTIMATED'}:null;
+}
+function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMove=100,hours=3,deltaIV=0,rate=0.07,now=new Date()}){
+ const s=num(spot),a=num(atm),expiryDate=expiryTime(expiry);
+ const remaining=expiryDate?Math.max(0,(expiryDate.getTime()-now.getTime())/31557600000):null;
+ const stepMap={NIFTY:50,BANKNIFTY:100,FINNIFTY:50,SENSEX:100};
+ const step=stepMap[selectedIndex]||50;
+ const lotMap={NIFTY:65,BANKNIFTY:30,FINNIFTY:60,SENSEX:20};
+ const lotSize=lotMap[selectedIndex]||null;
+ if(!(s>0&&a>0&&remaining>0&&lotSize>0))return {rows:[],lotSize,expiryReady:!!(remaining>0),reason:remaining===null?'Expiry date unavailable':remaining<=0?'Expiry has passed':'Spot or ATM data unavailable'};
+ const specs=[
+  {type:'CE',kind:'ITM',strike:a-step},{type:'CE',kind:'ATM',strike:a},{type:'CE',kind:'OTM',strike:a+step},
+  {type:'PE',kind:'ITM',strike:a+step},{type:'PE',kind:'ATM',strike:a},{type:'PE',kind:'OTM',strike:a-step}
+ ];
+ const out=specs.map(spec=>{
+  const row=rows.find(x=>String(x.option_type).toUpperCase()===spec.type&&Math.abs(Number(x.strike_price)-spec.strike)<0.001);
+  const premium=num(row?.ltp??row?.last_price??row?.premium);
+  const ivRaw=num(row?.iv??row?.implied_volatility);
+  const ivPercent=ivRaw===null?null:(ivRaw>0&&ivRaw<=1?ivRaw*100:ivRaw);
+  const g=getGreeks(row,s,spec.strike,spec.type,remaining,rate);
+  if(!row||premium===null||premium<=0||!g)return {...spec,row:null,ready:false,reason:!row?'Contract missing':premium===null?'LTP unavailable':'IV / expiry unavailable'};
+  const signedMove=(spec.type==='CE'?1:-1)*Math.abs(num(targetMove)??100);
+  const targetPremium=Math.max(0.05,premium+g.delta*signedMove+0.5*g.gamma*signedMove*signedMove+g.theta*(Math.max(0,num(hours)??3)/24)+g.vega*(num(deltaIV)??0));
+  const capital=premium*lotSize*Math.max(1,Math.min(2,Number(lots)||1));
+  const fee=60*Math.max(1,Math.min(2,Number(lots)||1));
+  const netProfit=(targetPremium-premium)*lotSize*Math.max(1,Math.min(2,Number(lots)||1))-fee;
+  const roi=capital>0?netProfit/capital*100:null;
+  const breakeven=spec.type==='CE'?spec.strike+premium:spec.strike-premium;
+  const beD2=(Math.log(s/breakeven)+(rate-0.5*Math.pow(g.iv/100,2))*remaining)/(g.iv/100*Math.sqrt(remaining));
+  const pop=spec.type==='CE'?cdf(beD2)*100:cdf(-beD2)*100;
+  const dailyDecayPct=Math.abs(g.theta)/Math.max(premium,1)*100;
+  return {...spec,row,ready:true,premium,greeks:g,targetPremium,capital,netProfit,roi,breakeven,pop,deltaScore:clamp(100-Math.abs(Math.abs(g.delta)-0.55)*200),popScore:clamp(pop),pnlScore:roi===null?null:clamp((roi/20)*100),thetaScore:clamp(100-dailyDecayPct),efficiency:Math.abs(g.delta)/(premium*lotSize),score:null};
+ });
+ const maxEff=Math.max(0,...out.filter(x=>x.ready).map(x=>x.efficiency));
+ out.forEach(x=>{if(!x.ready||x.pnlScore===null||!Number.isFinite(x.pop))return;const capScore=maxEff>0?clamp(x.efficiency/maxEff*100):0;x.score=Math.round(0.25*x.popScore+0.20*x.deltaScore+0.25*x.pnlScore+0.15*x.thetaScore+0.15*capScore);});
+ for(const type of ['CE','PE']){
+  const eligible=out.filter(x=>x.type===type&&x.score!==null).sort((x,y)=>y.score-x.score);
+  if(eligible.length)eligible[0].pick=true;
+ }
+ return {rows:out,lotSize,expiryReady:true,remainingYears:remaining,reason:null};
+}
+export {buildStrikePulse};
