@@ -26,12 +26,32 @@ function calcGreeks({spot,strike,type,ivPercent,years,rate=0.07}){
 }
 function getGreeks(row,spot,strike,type,years,rate){
  const vals={delta:num(row?.delta),gamma:num(row?.gamma),theta:num(row?.theta),vega:num(row?.vega),iv:num(row?.iv??row?.implied_volatility)};
- const complete=Object.values(vals).every(v=>v!==null);
- if(complete)return {...vals,iv:vals.iv>0&&vals.iv<=1?vals.iv*100:vals.iv,source:'FYERS'};
- const rawIv=vals.iv;
- const ivPercent=rawIv===null?null:(rawIv>0&&rawIv<=1?rawIv*100:rawIv);
+ const ivPercent=vals.iv===null?null:(vals.iv>0&&vals.iv<=1?vals.iv*100:vals.iv);
  const estimated=calcGreeks({spot,strike,type,ivPercent,years,rate});
- return estimated?{...estimated,source:'ESTIMATED'}:null;
+ const merged={
+  delta:vals.delta??estimated?.delta??null,
+  gamma:vals.gamma??estimated?.gamma??null,
+  theta:vals.theta??estimated?.theta??null,
+  vega:vals.vega??estimated?.vega??null,
+  iv:ivPercent,
+ };
+ const apiCount=['delta','gamma','theta','vega'].filter(k=>vals[k]!==null).length;
+ const estimatedCount=['delta','gamma','theta','vega'].filter(k=>vals[k]===null&&estimated?.[k]!==undefined).length;
+ if(apiCount===4&&ivPercent!==null)merged.source='FYERS';
+ else if(apiCount>0&&estimatedCount>0)merged.source='MIXED';
+ else if(estimatedCount>0)merged.source='ESTIMATED';
+ else if(apiCount>0)merged.source='FYERS PARTIAL';
+ else return null;
+ return merged;
+}
+function buildOptionGreeks({rows=[],spot,expiry,now=new Date(),rate=0.07}){
+ const s=num(spot),expiryDate=expiryTime(expiry);
+ const years=expiryDate?Math.max(0,(expiryDate.getTime()-now.getTime())/31557600000):null;
+ return rows.map(row=>{
+  const strike=num(row?.strike_price),type=String(row?.option_type||'').toUpperCase();
+  const greeks=s>0&&strike>0&&years>0&&['CE','PE'].includes(type)?getGreeks(row,s,strike,type,years,rate):null;
+  return {...row,greeks};
+ });
 }
 function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMove=100,hours=3,deltaIV=0,rate=0.07,now=new Date(),lotSizeOverride=null}){
  const s=num(spot),a=num(atm),expiryDate=expiryTime(expiry);
@@ -50,7 +70,7 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
   const ivRaw=num(row?.iv??row?.implied_volatility);
   const ivPercent=ivRaw===null?null:(ivRaw>0&&ivRaw<=1?ivRaw*100:ivRaw);
   const g=getGreeks(row,s,spec.strike,spec.type,remaining,rate);
-  if(!row||premium===null||premium<=0||!g)return {...spec,row:null,ready:false,reason:!row?'Contract missing':premium===null?'LTP unavailable':'IV / expiry unavailable'};
+  if(!row||premium===null||premium<=0||!g||!(g.iv>0)||['delta','gamma','theta','vega'].some(k=>!Number.isFinite(g[k])))return {...spec,row:row||null,ready:false,reason:!row?'Contract missing':premium===null||premium<=0?'LTP unavailable':!g||!(g.iv>0)?'IV / expiry unavailable':'One or more Greeks unavailable'};
   const signedMove=(spec.type==='CE'?1:-1)*Math.abs(num(targetMove)??100);
   const targetPremium=Math.max(0.05,premium+g.delta*signedMove+0.5*g.gamma*signedMove*signedMove+g.theta*(Math.max(0,num(hours)??3)/24)+g.vega*(num(deltaIV)??0));
   const selectedLots=Math.max(1,Math.min(2,Number(lots)||1));
@@ -73,4 +93,4 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
  }
  return {rows:out,lotSize,expiryReady:true,remainingYears:remaining,reason:null};
 }
-export {buildStrikePulse};
+export {buildStrikePulse,buildOptionGreeks};
