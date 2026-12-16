@@ -11,6 +11,7 @@ Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAl
 const NOTIFICATION_TYPES=[['real_breakout','Real Breakout','Confirmed AI Breakout Radar REAL BREAKOUT'],['next_candle','Next Candle Probability','Bullish or bearish probability at 70% or higher'],['liquidity','AI Liquidity Strength','Verified AI liquidity strength'],['fake_breakout','Fake Breakout','Confirmed AI Breakout Radar FAKE BREAKOUT'],['strikepulse','StrikePulse','Ready CE / PE StrikePulse pick']];
 const NOTIFICATION_CHANNELS={real_breakout:{id:'vgrow-real-breakout',name:'Real Breakout',sound:'default'},next_candle:{id:'vgrow-next-candle',name:'Next Candle Probability',sound:'default'},liquidity:{id:'vgrow-liquidity-strength',name:'AI Liquidity Strength',sound:'default'},fake_breakout:{id:'vgrow-fake-breakout',name:'Fake Breakout',sound:'default'},strikepulse:{id:'vgrow-strikepulse',name:'StrikePulse',sound:'default'}};
 let notificationChannelsSetup=null;
+const notificationInFlight=new Set();
 async function ensureNotificationChannels(){
  if(!notificationChannelsSetup){
   notificationChannelsSetup=(async()=>{
@@ -27,21 +28,25 @@ const HOME_MARKET_INDICES=['NIFTY 50','BANK NIFTY','FINNIFTY','SENSEX'];
 const HOME_EXPLORE_ITEMS=[{id:'chart',name:'Advanced Charts',desc:'Candlestick • Timeframes',symbol:'📊'},{id:'ai',name:'AI Analysis',desc:'Signals • Probability',symbol:'✨'},{id:'options',name:'Option Chain',desc:'Calls • Puts • OI',symbol:'🧩'},{id:'scalping',name:'AI Smart Scalping',desc:'Manual strike • CE / PE / WAIT',symbol:'⚡'},{id:'performance',name:'AI Performance Center',desc:'Daily accuracy • Success rate • Calendar',symbol:'🎯'},{id:'technical',name:'Technical Analysis',desc:'RSI • MACD • VWAP',symbol:'📉'},{id:'risk',name:'Risk Meter',desc:'Market risk overview',symbol:'🛡️'},{id:'watchlist',name:'SCandle Engine',desc:'New engine section',symbol:'⭐'},{id:'settings',name:'Settings',desc:'Themes • Language',symbol:'⚙️'}];
 const CHART_TIMEFRAMES=[['1m','1'],['3m','3'],['5m','5'],['10m','10'],['15m','15'],['30m','30'],['1h','60'],['2h','120'],['4h','240'],['Daily','D']];
 async function sendMarketAlert(type,title,body,dedupeKey){
- const enabled=(await SecureStore.getItemAsync('vgrow_notifications_enabled'))==='enabled';
- const preference=await SecureStore.getItemAsync('vgrow_notify_pref_'+type);
- const channel=NOTIFICATION_CHANNELS[type];
- if(!enabled||preference==='disabled'||!channel)return false;
- const key='vgrow_alert_last_'+type;
- if(dedupeKey&&await SecureStore.getItemAsync(key)===dedupeKey)return false;
- const cooldownKey='vgrow_alert_cooldown_'+type;
- const lastSent=Number(await SecureStore.getItemAsync(cooldownKey));
- if(Number.isFinite(lastSent)&&lastSent>0&&Date.now()-lastSent<300000)return false;
- await ensureNotificationChannels();
- const sound=(await SecureStore.getItemAsync('vgrow_notify_sound'))!=='disabled';
- await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+title,body,sound:sound?channel.sound:false,data:{type}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});
- if(dedupeKey)await SecureStore.setItemAsync(key,dedupeKey);
- await SecureStore.setItemAsync(cooldownKey,String(Date.now()));
- return true;
+ if(notificationInFlight.has(type))return false;
+ notificationInFlight.add(type);
+ try{
+  const enabled=(await SecureStore.getItemAsync('vgrow_notifications_enabled'))==='enabled';
+  const preference=await SecureStore.getItemAsync('vgrow_notify_pref_'+type);
+  const channel=NOTIFICATION_CHANNELS[type];
+  if(!enabled||preference==='disabled'||!channel)return false;
+  const key='vgrow_alert_last_'+type;
+  if(dedupeKey&&await SecureStore.getItemAsync(key)===dedupeKey)return false;
+  const cooldownKey='vgrow_alert_cooldown_'+type;
+  const lastSent=Number(await SecureStore.getItemAsync(cooldownKey));
+  if(Number.isFinite(lastSent)&&lastSent>0&&Date.now()-lastSent<300000)return false;
+  await ensureNotificationChannels();
+  const sound=(await SecureStore.getItemAsync('vgrow_notify_sound'))!=='disabled';
+  await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+title,body,sound:sound?channel.sound:false,data:{type}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});
+  if(dedupeKey)await SecureStore.setItemAsync(key,dedupeKey);
+  await SecureStore.setItemAsync(cooldownKey,String(Date.now()));
+  return true;
+ }finally{notificationInFlight.delete(type);}
 }
 const INFO={
  'LIVE MARKET':['Live Market','Shows real-time index and price movement from the connected broker.','कनेक्ट केलेल्या ब्रोकरकडून बाजाराचे थेट भाव आणि हालचाल दाखवतो.'],
@@ -98,7 +103,7 @@ async function processMarketAlerts(index,analysis,breakoutRadar,scandleDecision,
  }
  const liquidity=centralDecision?.tool_contexts?.liquidity;
  const strength=valid(liquidity?.strength)?Number(liquidity.strength):null;
- if(centralDecision?.status==='ready'&&liquidity?.status==='ready'&&strength!==null)await sendMarketAlert('liquidity','AI Liquidity Strength','Liquidity Strength '+Math.round(strength)+'/100 • '+index,stamp+':'+Math.round(strength));
+ if(centralDecision?.status==='ready'&&strength!==null)await sendMarketAlert('liquidity','AI Liquidity Strength','Liquidity Strength '+Math.round(strength)+'/100 • '+index,stamp+':'+Math.round(strength));
  const side=strikePulseSide==='PE'?'PE':'CE';
  const pulsePick=(strikePulseResult?.rows||[]).find(item=>item.type===side&&item.pick===true&&item.ready===true&&item.financialReady===true);
  if(pulsePick&&valid(pulsePick.score))await sendMarketAlert('strikepulse','StrikePulse','BUY '+side+' • '+pulsePick.strike+' • Score '+Math.round(Number(pulsePick.score))+'/100 • '+index,stamp+':'+side+':'+pulsePick.strike+':'+Math.round(Number(pulsePick.score)));
