@@ -39,7 +39,7 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
  const stepMap={NIFTY:50,BANKNIFTY:100,FINNIFTY:50,SENSEX:100};
  const step=stepMap[selectedIndex]||50;
  const lotSize=num(lotSizeOverride);
- if(!(s>0&&a>0&&remaining>0&&lotSize>0))return {rows:[],lotSize,expiryReady:!!(remaining>0),reason:remaining===null?'Expiry date unavailable':remaining<=0?'Expiry has passed':'Spot or ATM data unavailable'};
+ if(!(s>0&&a>0&&remaining>0))return {rows:[],lotSize,expiryReady:!!(remaining>0),reason:remaining===null?'Expiry date unavailable':remaining<=0?'Expiry has passed':'Spot or ATM data unavailable'};
  const specs=[
   {type:'CE',kind:'ITM',strike:a-step},{type:'CE',kind:'ATM',strike:a},{type:'CE',kind:'OTM',strike:a+step},
   {type:'PE',kind:'ITM',strike:a+step},{type:'PE',kind:'ATM',strike:a},{type:'PE',kind:'OTM',strike:a-step}
@@ -53,18 +53,20 @@ function buildStrikePulse({rows=[],spot,atm,expiry,selectedIndex,lots=1,targetMo
   if(!row||premium===null||premium<=0||!g)return {...spec,row:null,ready:false,reason:!row?'Contract missing':premium===null?'LTP unavailable':'IV / expiry unavailable'};
   const signedMove=(spec.type==='CE'?1:-1)*Math.abs(num(targetMove)??100);
   const targetPremium=Math.max(0.05,premium+g.delta*signedMove+0.5*g.gamma*signedMove*signedMove+g.theta*(Math.max(0,num(hours)??3)/24)+g.vega*(num(deltaIV)??0));
-  const capital=premium*lotSize*Math.max(1,Math.min(2,Number(lots)||1));
-  const fee=60*Math.max(1,Math.min(2,Number(lots)||1));
-  const netProfit=(targetPremium-premium)*lotSize*Math.max(1,Math.min(2,Number(lots)||1))-fee;
+  const selectedLots=Math.max(1,Math.min(2,Number(lots)||1));
+  const financialReady=lotSize!==null&&lotSize>0;
+  const capital=financialReady?premium*lotSize*selectedLots:null;
+  const fee=financialReady?60*selectedLots:null;
+  const netProfit=financialReady?(targetPremium-premium)*lotSize*selectedLots-fee:null;
   const roi=capital>0?netProfit/capital*100:null;
   const breakeven=spec.type==='CE'?spec.strike+premium:spec.strike-premium;
   const beD2=(Math.log(s/breakeven)+(rate-0.5*Math.pow(g.iv/100,2))*remaining)/(g.iv/100*Math.sqrt(remaining));
   const pop=spec.type==='CE'?cdf(beD2)*100:cdf(-beD2)*100;
   const dailyDecayPct=Math.abs(g.theta)/Math.max(premium,1)*100;
-  return {...spec,row,ready:true,premium,greeks:g,targetPremium,capital,netProfit,roi,breakeven,pop,deltaScore:clamp(100-Math.abs(Math.abs(g.delta)-0.55)*200),popScore:clamp(pop),pnlScore:roi===null?null:clamp((roi/20)*100),thetaScore:clamp(100-dailyDecayPct),efficiency:Math.abs(g.delta)/(premium*lotSize),score:null};
+  return {...spec,row,ready:true,financialReady,premium,greeks:g,targetPremium,capital,netProfit,roi,breakeven,pop,deltaScore:clamp(100-Math.abs(Math.abs(g.delta)-0.55)*200),popScore:clamp(pop),pnlScore:roi===null?null:clamp((roi/20)*100),thetaScore:clamp(100-dailyDecayPct),efficiency:financialReady?Math.abs(g.delta)/(premium*lotSize):null,score:null};
  });
- const maxEff=Math.max(0,...out.filter(x=>x.ready).map(x=>x.efficiency));
- out.forEach(x=>{if(!x.ready||x.pnlScore===null||!Number.isFinite(x.pop))return;const capScore=maxEff>0?clamp(x.efficiency/maxEff*100):0;x.score=Math.round(0.25*x.popScore+0.20*x.deltaScore+0.25*x.pnlScore+0.15*x.thetaScore+0.15*capScore);});
+ const maxEff=Math.max(0,...out.filter(x=>x.ready&&x.financialReady&&Number.isFinite(x.efficiency)).map(x=>x.efficiency));
+ out.forEach(x=>{if(!x.ready||!x.financialReady||x.pnlScore===null||!Number.isFinite(x.pop))return;const capScore=maxEff>0?clamp(x.efficiency/maxEff*100):0;x.score=Math.round(0.25*x.popScore+0.20*x.deltaScore+0.25*x.pnlScore+0.15*x.thetaScore+0.15*capScore);});
  for(const type of ['CE','PE']){
   const eligible=out.filter(x=>x.type===type&&x.score!==null).sort((x,y)=>y.score-x.score);
   if(eligible.length)eligible[0].pick=true;
