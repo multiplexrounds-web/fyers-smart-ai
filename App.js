@@ -232,7 +232,8 @@ export default function App(){
  const optionGamma=greekReady('gamma')?greekValue('gamma'):null;
  const optionTheta=greekReady('theta')?greekValue('theta'):null;
  const optionVega=greekReady('vega')?greekValue('vega'):null;
- // AI STRIKE derives picks only from the  const [aiStrikeCE,aiStrikePE]=useMemo(()=>{
+ // AI STRIKE derives picks only from the existing read-only option-chain snapshot.
+ const [aiStrikeCE,aiStrikePE]=useMemo(()=>{
   const scoreCandidates=type=>{
    const rows=optionValidRows.filter(x=>x.option_type===type);
    const num=value=>value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value))?Number(value):null;
@@ -258,8 +259,7 @@ export default function App(){
   };
   return [scoreCandidates('CE')[0]||null,scoreCandidates('PE')[0]||null];
  },[optionValidRows,optionSpot]);
- const aiStrikeReady=optionChainStatus==='live'&&!!aiStrikeCE&&!!aiStrikePE;atus==='live'&&!!aiStrikeCE&&!!aiStrikePE;
-
+ const aiStrikeReady=optionChainStatus==='live'&&!!aiStrikeCE&&!!aiStrikePE;
  const straddle=Number(atmCall?.ltp)>0&&Number(atmPut?.ltp)>0?Number(atmCall.ltp)+Number(atmPut.ltp):null;
  const verdictBias=String(aiAnalysis?.market_bias||'').toUpperCase();
  const verdictBiasReady=['BULLISH','BEARISH','SIDEWAYS'].includes(verdictBias);
