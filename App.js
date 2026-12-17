@@ -155,6 +155,7 @@ export default function App(){
  const [centralDecisionError,setCentralDecisionError]=useState('Waiting for Central Engine inputs.');
  const [smartScalpDecision,setSmartScalpDecision]=useState(null);
  const [scandleDecision,setScandleDecision]=useState(null);
+ const [scandleProbabilityTimeframe,setScandleProbabilityTimeframe]=useState('5');
  const [scandleEntryTimeframe,setScandleEntryTimeframe]=useState('1');
  const [smartScalpTimeframes,setSmartScalpTimeframes]=useState(null);
  const [smartScalpTimeframeStatus,setSmartScalpTimeframeStatus]=useState({});
@@ -274,7 +275,8 @@ export default function App(){
  const showMetric=(value,digits=2)=>value===null||value===undefined?'--':typeof value==='number'?value.toFixed(digits):String(value);
  const aiAnalysis=marketAnalysis?.ai_analysis||{};
  const aiReady=analysisStatus==='live'&&aiAnalysis.status==='live';
- const scandleProbability=scandleDecision?.next_5m_probability||null;
+ const scandleProbabilityKey=scandleProbabilityTimeframe==='1'?'next_1m_probability':scandleProbabilityTimeframe==='3'?'next_3m_probability':'next_5m_probability';
+ const scandleProbability=scandleDecision?.[scandleProbabilityKey]||null;
  const nextCandleBull=scandleProbability?.status==='READY'&&Number.isFinite(Number(scandleProbability.green_probability))?Number(scandleProbability.green_probability):null;
  const nextCandleBear=scandleProbability?.status==='READY'&&Number.isFinite(Number(scandleProbability.red_probability))?Number(scandleProbability.red_probability):null;
  const riskScore=aiReady&&aiAnalysis.risk_score!==null&&aiAnalysis.risk_score!==undefined&&Number.isFinite(Number(aiAnalysis.risk_score))?Math.max(0,Math.min(100,Number(aiAnalysis.risk_score))):null;
@@ -308,7 +310,7 @@ export default function App(){
    const atm=Number.isFinite(spot)&&chainRows.length?chainRows.reduce((best,row)=>Math.abs(Number(row.strike_price)-spot)<Math.abs(Number(best.strike_price)-spot)?row:best,chainRows[0])?.strike_price:null;
    const atmCall=chainRows.find(row=>Number(row.strike_price)===Number(atm)&&row.option_type==='CE');
    const atmPut=chainRows.find(row=>Number(row.strike_price)===Number(atm)&&row.option_type==='PE');
-   const body={entry_timeframe:scandleEntryTimeframe,timeframes:{'1':tf['1'],'5':five},index_entry:last?.close,verdict_inputs:{price_trend:{candles:five,supertrend:analysisIndicators.supertrend_direction||null},option_chain:{pcr:optionChain?.summary?.pcr,atm_call_unwinding:atmCall&&Number.isFinite(Number(atmCall.oi_change))?Number(atmCall.oi_change)<0:null,atm_put_unwinding:atmPut&&Number.isFinite(Number(atmPut.oi_change))?Number(atmPut.oi_change)<0:null},momentum:{candles:five},breadth:{}},probability_candle:last,probability_history:five.slice(0,-1),probability_indicators:{}};
+   const body={entry_timeframe:scandleEntryTimeframe,timeframes:{'1':tf['1'],'3':tf['3'],'5':five},index_entry:last?.close,verdict_inputs:{price_trend:{candles:five,supertrend:analysisIndicators.supertrend_direction||null},option_chain:{pcr:optionChain?.summary?.pcr,atm_call_unwinding:atmCall&&Number.isFinite(Number(atmCall.oi_change))?Number(atmCall.oi_change)<0:null,atm_put_unwinding:atmPut&&Number.isFinite(Number(atmPut.oi_change))?Number(atmPut.oi_change)<0:null},momentum:{candles:five},breadth:{}},probability_candle:last,probability_history:five.slice(0,-1),probability_indicators:{}};
    try{
     const response=await fetch('https://fyers-smart-ai-1.onrender.com/scandle-engine/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await response.json();
@@ -704,8 +706,9 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  <Card title="EXPLORE VGROW"><View style={s.marketGrid}>{HOME_EXPLORE_ITEMS.map(item=><TouchableOpacity key={item.id} onPress={()=>setPage(item.id)} style={[s.marketCard,{minHeight:100}]}><AppText style={[s.marketValue,{fontSize:22,color:accent,marginTop:0}]}>{item.symbol}</AppText><View style={{flexDirection:"row",alignItems:"center",flexWrap:"wrap"}}><AppText style={[s.marketName,{marginTop:7}]}>{item.name}</AppText><InfoButton label={item.name}/></View><AppText style={s.marketChange}>{item.desc}</AppText><AppText style={[s.accent,{fontSize:10,marginTop:7}]}>OPEN SECTION →</AppText></TouchableOpacity>)}</View></Card>
  </>:page==='chart'?<>
  <Card title="CANDLESTICK CHART" extra={<AppText style={analysisStatus==='live'?s.green:s.accent}>● {analysisStatus==='live'?'FYERS LIVE':analysisStatus.toUpperCase()}</AppText>}>{CandleChart()}<AppText style={s.eyebrow}>TIMEFRAME</AppText><View style={s.wrap}>{CHART_TIMEFRAMES.map(([label,value])=><TouchableOpacity key={value} onPress={()=>setAnalysisResolution(value)} style={[s.chip,{borderColor:analysisResolution===value?accent:'#77847755',backgroundColor:analysisResolution===value?accent+'20':'transparent'}]}><AppText style={[s.chipText,{color:analysisResolution===value?accent:fg}]}>{label}</AppText></TouchableOpacity>)}</View></Card>
-  <Card title="NEXT CANDLE PROBABILITY" extra={<View style={{alignItems:'flex-end'}}><AppText style={{fontSize:10,fontWeight:'900',color:accent}}>5M SCANDLE ENGINE</AppText><AppText style={{fontSize:9,fontWeight:'900',color:scandleProbability?.status==='READY'?green:muted,marginTop:3}}>STATUS: {scandleProbability?.status||'PENDING'}</AppText></View>}>
-   <AppText style={[s.settingDesc,{marginBottom:12}]}>SCandle Engine • 5M Trend / Candle Probability</AppText>
+  <Card title="NEXT CANDLE PROBABILITY" extra={<View style={{alignItems:'flex-end'}}><AppText style={{fontSize:10,fontWeight:'900',color:accent}}>{scandleProbabilityTimeframe}M SCANDLE ENGINE</AppText><AppText style={{fontSize:9,fontWeight:'900',color:scandleProbability?.status==='READY'?green:muted,marginTop:3}}>STATUS: {scandleProbability?.status||'PENDING'}</AppText></View>}>
+   <AppText style={[s.settingDesc,{marginBottom:10}]}>SCandle Engine • Selected timeframe candle probability</AppText>
+   <View style={[s.wrap,{marginBottom:12}]}>{['1','3','5'].map(value=><TouchableOpacity key={value} onPress={()=>setScandleProbabilityTimeframe(value)} style={[s.chip,{borderColor:scandleProbabilityTimeframe===value?accent:'#77847755',backgroundColor:scandleProbabilityTimeframe===value?accent+'20':'transparent'}]}><AppText style={[s.chipText,{color:scandleProbabilityTimeframe===value?accent:fg}]}>{value} MIN{scandleProbabilityTimeframe===value?' ✓':''}</AppText></TouchableOpacity>)}</View>
    {scandleDecision?.status==='PENDING'&&scandleDecision?.message?<AppText style={[s.settingDesc,{marginBottom:10,color:accent,fontWeight:'800'}]}>{scandleDecision.message}</AppText>:null}
    <View style={{flexDirection:'row',gap:10}}>
     <View style={{flex:1,backgroundColor:'#20C77912',borderWidth:1,borderColor:green+'55',borderRadius:12,padding:12}}>
@@ -725,9 +728,9 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
     <AppText style={s.settingDesc}>PROBABILITY DISTRIBUTION • TOTAL {nextCandleBull===null?'--':'100%'}</AppText>
     <AppText style={s.settingDesc}>Calculation {scandleProbability?.status==='READY'?'COMPLETE':scandleProbability?.status||'PENDING'}</AppText>
    </View>
-   <AppText style={[s.settingDesc,{marginTop:7}]}>Source: Existing FYERS 5M candle snapshot • {scandleProbability?.source_candle_time??'Timestamp unavailable'}</AppText>
+   <AppText style={[s.settingDesc,{marginTop:7}]}>Source: Existing FYERS {scandleProbabilityTimeframe}M candle snapshot • {scandleProbability?.source_candle_time??'Timestamp unavailable'}</AppText>
    <AppText style={[s.settingDesc,{textAlign:'right',marginTop:4,color:accent,fontWeight:'900'}]}>Vgrowth AI Engine • Quant Radar</AppText>
-   <AppText style={[s.settingDesc,{marginTop:8}]}>Results are calculated by SCandle Engine from supplied 5M OHLCV history using candle body/wicks, EMA/VWAP trend, RVOL, RSI and ADX. No separate feed or WebSocket is used.</AppText>
+   <AppText style={[s.settingDesc,{marginTop:8}]}>Results are calculated independently from the selected timeframe's supplied OHLCV history using candle body/wicks, EMA/VWAP trend, RVOL, RSI and ADX. No separate feed or WebSocket is used.</AppText>
   </Card>
   <Card title={t.sentiment}><View style={s.split}><AppText style={s.rowLabel}>MARKET SENTIMENT</AppText><AppText style={[s.value,{color:centralSentimentLabel==='BULLISH'?green:centralSentimentLabel==='BEARISH'?'#F06B72':accent}]}>{centralSentimentLabel}</AppText></View><View style={{flexDirection:'row',height:9,borderRadius:8,overflow:'hidden',marginTop:9}}><View style={{width:sentimentBull+'%',backgroundColor:green}}/><View style={{flex:1,backgroundColor:'#F06B72'}}/></View><View style={s.split}><AppText style={s.settingDesc}>Bullish {sentimentReady?sentimentBull+'%':'--'}</AppText><AppText style={s.settingDesc}>Bearish {sentimentReady?sentimentBear+'%':'--'}</AppText></View><AppText style={s.settingDesc}>{sentimentReady?breadthQuotes.length+' live indices • based on FYERS price change':'Waiting for verified live index quotes.'}</AppText></Card>
  <Card title="AI BREAKOUT RADAR" extra={<AppText style={radarDisplayStatus==='active'?s.green:s.accent}>{radarDisplayStatus==='active'?'● CONFIRMED':radarDisplayStatus==='checked'?'● CHECKED • NO SIGNAL':'● WAITING FOR DATA'}</AppText>}>
