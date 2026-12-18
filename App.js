@@ -141,6 +141,39 @@ const TXT=[
 {home:'HOME',chart:'CHART',ai:'AI ANALYSIS',options:'OPTIONS',settings:'SETTINGS',market:'LIVE MARKET',pending:'Connect FYERS to view live prices',sentiment:'MARKET SENTIMENT',support:'SUPPORT & RESISTANCE',indicators:'TECHNICAL INDICATORS',theme:'APP THEME',language:'APP LANGUAGE',notify:'NOTIFICATIONS',finger:'FINGERPRINT LOCK',ro:'READ ONLY  •  ORDER EXECUTION DISABLED'},
 {home:'मुख्यपृष्ठ',chart:'चार्ट',ai:'AI विश्लेषण',options:'ऑप्शन्स',settings:'सेटिंग्ज',market:'लाईव्ह मार्केट',pending:'लाईव्ह भावांसाठी FYERS जोडा',sentiment:'मार्केटचा कल',support:'सपोर्ट आणि रेसिस्टन्स',indicators:'टेक्निकल इंडिकेटर्स',theme:'अ‍ॅप थीम',language:'अ‍ॅप भाषा',notify:'नोटिफिकेशन्स',finger:'फिंगरप्रिंट लॉक',ro:'फक्त माहिती  •  ऑर्डर देणे बंद'},
 {home:'होम',chart:'चार्ट',ai:'AI विश्लेषण',options:'ऑप्शन्स',settings:'सेटिंग्स',market:'लाइव मार्केट',pending:'लाइव भाव के लिए FYERS जोड़ें',sentiment:'मार्केट रुझान',support:'सपोर्ट और रेसिस्टेंस',indicators:'टेक्निकल इंडिकेटर्स',theme:'ऐप थीम',language:'ऐप भाषा',notify:'नोटिफिकेशन',finger:'फिंगरप्रिंट लॉक',ro:'केवल जानकारी  •  ऑर्डर बंद'}];
+
+function buildCandleAnatomy(candles,nowMs=Date.now()){
+ const pending={status:'PENDING',reason:'Waiting for verified 1-minute candle data.'};
+ if(!Array.isArray(candles)||candles.length<11)return {...pending,reason:'Need the current 1-minute candle and 10 previous candles.'};
+ const last=candles[candles.length-1],prior=candles.slice(-11,-1);
+ const n=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+ const o=n(last.open),h=n(last.high),l=n(last.low),c=n(last.close),v=n(last.volume);
+ if([o,h,l,c,v].some(x=>x===null)||h<Math.max(o,c,l)||l>Math.min(o,c,h)||v<0)return {...pending,reason:'Invalid OHLCV candle; Anatomy Meter is pending.'};
+ const priorVolumes=prior.map(x=>n(x.volume)),priorRanges=prior.map(x=>{const hi=n(x.high),lo=n(x.low);return hi!==null&&lo!==null&&hi>=lo?hi-lo:null;});
+ if(priorVolumes.some(x=>x===null||x<0)||priorRanges.some(x=>x===null))return {...pending,reason:'Previous 10 verified candles are incomplete.'};
+ const avgVol=priorVolumes.reduce((a,b)=>a+b,0)/10,avgRange=priorRanges.reduce((a,b)=>a+b,0)/10;
+ const range=Math.max(h-l,0.05),body=Math.abs(c-o),upper=Math.max(0,h-Math.max(o,c)),lower=Math.max(0,Math.min(o,c)-l);
+ const bodyRatio=body/range*100,upperRatio=upper/range*100,lowerRatio=lower/range*100,clamp=x=>Math.max(0,Math.min(100,x));
+ const candleBuy=clamp((c-l)/range*100),buyPressure=candleBuy,sellPressure=100-buyPressure,pressureScore=buyPressure;
+ const bullish=c>=o,shapeScore=clamp(bullish?50+((body+lower-upper)/range*50):50-((body+upper-lower)/range*50));
+ const rawScore=clamp(shapeScore*0.60+pressureScore*0.40),timeValue=n(last.time);
+ if(timeValue===null)return {...pending,reason:'Candle timestamp unavailable; maturity cannot be measured.'};
+ const startMs=timeValue>1e12?timeValue:timeValue*1000,ageSeconds=(nowMs-startMs)/1000;
+ if(!Number.isFinite(ageSeconds)||ageSeconds<0)return {...pending,reason:'Invalid candle timestamp.'};
+ const closed=ageSeconds>=60,elapsed=Math.min(60,Math.max(0,ageSeconds)),maturity=closed?1:Math.min(elapsed/60,1);
+ const volumeReady=avgVol>0&&avgRange>0&&elapsed>0,projectedVolume=closed?v:v*(60/elapsed);
+ const volumeRatio=volumeReady?projectedVolume/avgVol:null,rangeRatio=avgRange>0?range/avgRange:null;
+ const volumeDelta=volumeRatio===null?null:(volumeRatio>=1.5?(rawScore>50?8:rawScore<50?-8:0):0);
+ const finalScore=volumeDelta===null?null:clamp(rawScore+volumeDelta),volumeFactor=volumeRatio===null?null:Math.min(volumeRatio/2,1),bodyFactor=bodyRatio/100;
+ const confidence=volumeFactor===null||elapsed<=0?null:clamp((maturity*0.40+volumeFactor*0.30+bodyFactor*0.30)*100);
+ let pattern='Normal Candle';
+ if(c>o&&bodyRatio>=80)pattern='Bullish Marubozu';else if(c<o&&bodyRatio>=80)pattern='Bearish Marubozu';else if(lowerRatio>=25&&upperRatio<=15&&c>o)pattern='Bullish Hammer / Rejection';else if(upperRatio>=25&&lowerRatio<=15&&c<o)pattern='Shooting Star / Rejection';else if(bodyRatio<=15)pattern='Doji / Indecision';else if(c>o&&bodyRatio>=55)pattern='Strong Bullish Candle';else if(c<o&&bodyRatio>=55)pattern='Strong Bearish Candle';
+ let regime='PENDING';
+ if(volumeRatio!==null&&rangeRatio!==null){if(rangeRatio>=1.2&&(upperRatio+lowerRatio)>50)regime='VOLATILE / CHOPPY';else if(rangeRatio>=1.2&&volumeRatio>=1.3&&bodyRatio>=50)regime='TRENDING';else if(rangeRatio<0.8||volumeRatio<0.8)regime='SIDEWAYS';else regime='NORMAL / NEUTRAL';}
+ let signal='PENDING';if(finalScore!==null)signal=finalScore>=80?'STRONG BULLISH':finalScore>=60?'BULLISH':finalScore>=45?'NEUTRAL':finalScore>=20?'BEARISH':'STRONG BEARISH';
+ return {status:'READY',reason:'',range,body,upper,lower,bodyRatio,upperRatio,lowerRatio,buyPressure,sellPressure,pressureScore,shapeScore,rawScore,volumeRatio,rangeRatio,volumeDelta,finalScore,confidence,pattern,regime,signal,elapsed,closed,tickVelocity:null,tickStatus:'PENDING',volumeStatus:volumeRatio===null?'PENDING':volumeRatio>=1.5?'VOLUME SURGE':'NORMAL VOLUME',rangeStatus:rangeRatio===null?'PENDING':rangeRatio>=1.3?'WIDE EXPANSION / ACTIVE VOLATILITY':'NORMAL RANGE'};
+}
+
 export default function App(){
  const livePulse=useRef(new Animated.Value(1)).current;
  useEffect(()=>{const animation=Animated.loop(Animated.sequence([Animated.timing(livePulse,{toValue:0.2,duration:550,useNativeDriver:true}),Animated.timing(livePulse,{toValue:1,duration:550,useNativeDriver:true})]));animation.start();return()=>animation.stop();},[livePulse]);
@@ -279,6 +312,7 @@ export default function App(){
  const scandleProbability=scandleDecision?.[scandleProbabilityKey]||null;
  const nextCandleBull=scandleProbability?.status==='READY'&&Number.isFinite(Number(scandleProbability.green_probability))?Number(scandleProbability.green_probability):null;
  const nextCandleBear=scandleProbability?.status==='READY'&&Number.isFinite(Number(scandleProbability.red_probability))?Number(scandleProbability.red_probability):null;
+ const candleAnatomy=useMemo(()=>buildCandleAnatomy(smartScalpTimeframes?.['1']||[]),[smartScalpTimeframes]);
  const riskScore=aiReady&&aiAnalysis.risk_score!==null&&aiAnalysis.risk_score!==undefined&&Number.isFinite(Number(aiAnalysis.risk_score))?Math.max(0,Math.min(100,Number(aiAnalysis.risk_score))):null;
  const riskLevel=riskScore===null?'Awaiting data':aiRiskLevel(riskScore);
  const scalpCandles=marketAnalysis?.candles||[];
@@ -808,7 +842,32 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  
  
  
- </>:page==='performance'?<>
+ <Card title="CANDLE ANATOMY METER" extra={<AppText style={candleAnatomy.status==='READY'?s.green:s.accent}>{candleAnatomy.status==='READY'?'● CENTRAL ENGINE':'● DATA PENDING'}</AppText>}>
+ <AppText style={[s.settingDesc,{marginBottom:8}]}>1-MIN SCALP • VERIFIED CENTRAL ENGINE CANDLES</AppText>
+ {candleAnatomy.status!=='READY'?<AppText style={[s.settingDesc,{paddingVertical:18,textAlign:'center'}]}>{candleAnatomy.reason}</AppText>:<>
+  <View style={{alignItems:'center',marginTop:4,marginBottom:10}}>
+   <Svg width="230" height="126" viewBox="0 0 230 126"><Path d="M 20 112 A 95 95 0 0 1 210 112" stroke="#34434A" strokeWidth="15" fill="none" strokeLinecap="round"/>{candleAnatomy.finalScore!==null?<Path d="M 20 112 A 95 95 0 0 1 210 112" stroke={candleAnatomy.finalScore>=60?'#00D982':candleAnatomy.finalScore>=45?'#D9A62A':'#F05B70'} strokeWidth="15" fill="none" strokeLinecap="round" strokeDasharray={298.45} strokeDashoffset={298.45*(1-candleAnatomy.finalScore/100)}/>:null}</Svg>
+   <View style={{alignItems:'center',marginTop:-68}}><AppText style={{fontSize:42,fontWeight:'900',color:candleAnatomy.finalScore===null?muted:candleAnatomy.finalScore>=60?'#00D982':candleAnatomy.finalScore>=45?'#D9A62A':'#F05B70'}}>{candleAnatomy.finalScore===null?'--':candleAnatomy.finalScore.toFixed(1)}</AppText><AppText style={{fontSize:13,color:muted,fontWeight:'800'}}>/ 100</AppText></View>
+  </View>
+  <AppText style={{textAlign:'center',fontSize:14,fontWeight:'900',color:candleAnatomy.finalScore===null?muted:candleAnatomy.finalScore>=60?'#00D982':candleAnatomy.finalScore>=45?'#D9A62A':'#F05B70'}}>{candleAnatomy.signal}</AppText>
+  <AppText style={[s.settingDesc,{textAlign:'center',marginBottom:14}]}>Pattern: {candleAnatomy.pattern}</AppText>
+  <View style={{backgroundColor:bg,borderWidth:1,borderColor:accent+'44',borderRadius:12,padding:12,marginBottom:10}}>
+   <View style={{flexDirection:'row',justifyContent:'space-between',marginBottom:7}}><AppText style={{color:'#00D982',fontWeight:'900',fontSize:12}}>BUY PRESSURE: {candleAnatomy.buyPressure.toFixed(1)}%</AppText><AppText style={{color:'#F05B70',fontWeight:'900',fontSize:12}}>SELL PRESSURE: {candleAnatomy.sellPressure.toFixed(1)}%</AppText></View>
+   <View style={{height:11,backgroundColor:'#F05B70',borderRadius:8,overflow:'hidden'}}><View style={{height:11,width:candleAnatomy.buyPressure+'%',backgroundColor:'#00D982'}}/></View>
+   <AppText style={[s.settingDesc,{textAlign:'center',marginTop:6}]}>Tick Velocity: PENDING • Tick counters unavailable in current candle snapshot</AppText>
+  </View>
+  <View style={{flexDirection:'row',justifyContent:'space-between',marginBottom:9}}>
+   <View style={{width:'31%',alignItems:'center',padding:8,backgroundColor:bg,borderRadius:10}}><AppText style={s.settingDesc}>UPPER WICK</AppText><AppText style={{color:fg,fontSize:17,fontWeight:'900'}}>{candleAnatomy.upperRatio.toFixed(1)}%</AppText><AppText style={s.settingDesc}>Selling</AppText></View>
+   <View style={{width:'31%',alignItems:'center',padding:8,backgroundColor:bg,borderRadius:10}}><AppText style={s.settingDesc}>BODY</AppText><AppText style={{color:fg,fontSize:17,fontWeight:'900'}}>{candleAnatomy.bodyRatio.toFixed(1)}%</AppText><AppText style={s.settingDesc}>Momentum</AppText></View>
+   <View style={{width:'31%',alignItems:'center',padding:8,backgroundColor:bg,borderRadius:10}}><AppText style={s.settingDesc}>LOWER WICK</AppText><AppText style={{color:fg,fontSize:17,fontWeight:'900'}}>{candleAnatomy.lowerRatio.toFixed(1)}%</AppText><AppText style={s.settingDesc}>Buy force</AppText></View>
+  </View>
+  <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between'}}>
+   {[['BODY RATIO',candleAnatomy.bodyRatio.toFixed(1)+'%','High Momentum (>50%)'],['REJECTION',candleAnatomy.lowerRatio.toFixed(1)+'%','Lower Wick Buy Absorption'],['VOLUME FACTOR',candleAnatomy.volumeRatio===null?'PENDING':candleAnatomy.volumeRatio.toFixed(2)+'x',candleAnatomy.volumeStatus],['SPREAD & RANGE',candleAnatomy.range.toFixed(2)+' pts',candleAnatomy.rangeRatio===null?'Range Expansion PENDING':candleAnatomy.rangeRatio.toFixed(2)+'x • '+candleAnatomy.rangeStatus]].map(([label,value,desc])=><View key={label} style={{width:'48.5%',padding:11,backgroundColor:bg,borderRadius:11,borderWidth:1,borderColor:accent+'35',marginBottom:8}}><AppText style={{color:muted,fontSize:11,fontWeight:'800'}}>{label}</AppText><AppText style={{color:fg,fontSize:19,fontWeight:'900',marginTop:4}}>{value}</AppText><AppText style={[s.settingDesc,{marginTop:3}]}>{desc}</AppText></View>)}
+  </View>
+  <View style={{borderTopWidth:1,borderColor:accent+'33',paddingTop:9,marginTop:3}}><Row label="Market Regime" value={candleAnatomy.regime}/><Row label="Candle Age" value={Math.floor(candleAnatomy.elapsed)+'s / 60s'+(candleAnatomy.closed?' • CLOSED':'')}/><Row label="Confidence Score" value={candleAnatomy.confidence===null?'PENDING':candleAnatomy.confidence.toFixed(1)+'%'}/><Row label="Shape / Pressure" value={candleAnatomy.shapeScore.toFixed(1)+' / '+candleAnatomy.pressureScore.toFixed(1)}/><Row label="Raw Anatomy Score" value={candleAnatomy.rawScore.toFixed(1)}/><Row label="Volume Adjustment" value={candleAnatomy.volumeDelta===null?'PENDING':(candleAnatomy.volumeDelta>0?'+':'')+candleAnatomy.volumeDelta}/></View>
+ </>}
+</Card>
+</>:page==='performance'?<>
  <Card title="AI PERFORMANCE CENTER" extra={<AppText style={s.green}>● DAILY REPORT</AppText>}>
   <AppText style={s.settingDesc}>Signal outcomes are checked against the next available verified candle close. This is measured historical direction accuracy, not a profit guarantee.</AppText>
   <View style={s.split}><TouchableOpacity onPress={()=>setPerformanceMonth(new Date(performanceMonth.getFullYear(),performanceMonth.getMonth()-1,1))} style={s.chip}><AppText style={s.chipText}>‹ PREV</AppText></TouchableOpacity><AppText style={[s.value,{fontSize:16}]}>{performanceMonth.toLocaleDateString('en-IN',{month:'long',year:'numeric'})}</AppText><TouchableOpacity onPress={()=>setPerformanceMonth(new Date(performanceMonth.getFullYear(),performanceMonth.getMonth()+1,1))} style={s.chip}><AppText style={s.chipText}>NEXT ›</AppText></TouchableOpacity></View>
