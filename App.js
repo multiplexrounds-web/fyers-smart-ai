@@ -84,6 +84,33 @@ const INFO={
  'FALL / DOWNSIDE MOVE':['Fall / Downside Move','Detects weakening price structure and downside momentum using price, volume and support levels.','भाव, व्हॉल्यूम आणि Support पाहून घसरणीची रचना व मंदीचा वेग ओळखतो.'],
  'TRADE DECISION':['Smart AI Trade Decision','Combines trend, momentum, volume, sentiment, option-chain data, support/resistance and risk. It returns CALL CE, CALL PE or WAIT only when verified live data and rules are available.','Trend, Momentum, Volume, Sentiment, Option Chain, Support/Resistance आणि Risk एकत्र तपासतो. पडताळलेला Live Data आणि नियम उपलब्ध असतील तेव्हाच CALL CE, CALL PE किंवा WAIT निर्णय देतो.']
  };
+
+function calculateLocalNextCandleProbability(candles){
+ if(!Array.isArray(candles)||candles.length<30)return {status:'PENDING',message:'Waiting for 30 verified candles'};
+ const n=v=>{const x=Number(v);return v===null||v===undefined||v===''||!Number.isFinite(x)?null:x;};
+ const ema=(values,p)=>{if(values.length<p)return null;let v=values.slice(0,p).reduce((a,b)=>a+b,0)/p;const alpha=2/(p+1);for(let i=p;i<values.length;i++)v=alpha*values[i]+(1-alpha)*v;return v;};
+ const rsi=(values,p=14)=>{if(values.length<=p)return null;const d=values.slice(1).map((v,i)=>v-values[i]);let g=d.slice(0,p).reduce((s,v)=>s+Math.max(v,0),0)/p,l=d.slice(0,p).reduce((s,v)=>s+Math.max(-v,0),0)/p;for(let i=p;i<d.length;i++){g=(g*(p-1)+Math.max(d[i],0))/p;l=(l*(p-1)+Math.max(-d[i],0))/p;}return l===0?100:100-100/(1+g/l);};
+ const adx=(rows,p=14)=>{if(rows.length<p*2+1)return null;const plus=[],minus=[],tr=[];for(let i=1;i<rows.length;i++){const h=n(rows[i].high),l=n(rows[i].low),ph=n(rows[i-1].high),pl=n(rows[i-1].low),pc=n(rows[i-1].close);if([h,l,ph,pl,pc].some(v=>v===null))return null;const up=h-ph,down=pl-l;plus.push(up>down&&up>0?up:0);minus.push(down>up&&down>0?down:0);tr.push(Math.max(h-l,Math.abs(h-pc),Math.abs(l-pc)));}let st=tr.slice(0,p).reduce((a,b)=>a+b,0),sp=plus.slice(0,p).reduce((a,b)=>a+b,0),sm=minus.slice(0,p).reduce((a,b)=>a+b,0),dx=[];for(let i=p;i<tr.length;i++){if(i>p){st=st-st/p+tr[i];sp=sp-sp/p+plus[i];sm=sm-sm/p+minus[i];}if(st>0){const pd=100*sp/st,md=100*sm/st;dx.push(pd+md?100*Math.abs(pd-md)/(pd+md):0);}}if(dx.length<p)return null;let v=dx.slice(0,p).reduce((a,b)=>a+b,0)/p;for(let i=p;i<dx.length;i++)v=(v*(p-1)+dx[i])/p;return v;};
+ const row=candles[candles.length-1],hist=candles.slice(0,-1),all=hist.concat([row]);
+ const o=n(row.open),h=n(row.high),l=n(row.low),c=n(row.close);if([o,h,l,c].some(v=>v===null)||h<=l)return {status:'DATA_UNAVAILABLE'};
+ const span=h-l,body=Math.abs(c-o)/span*100,upper=(h-Math.max(o,c))/span*100,lower=(Math.min(o,c)-l)/span*100,green=c>o;
+ const candlePoints=green&&body>=65&&upper<15?35:green&&lower>=45?28:green&&upper>=40?8:0;
+ const closes=all.map(x=>n(x.close));if(closes.some(v=>v===null))return {status:'PARTIAL_DATA'};
+ const e9=ema(closes,9),e21=ema(closes,21),rsi14=rsi(closes,14);
+ let vwap=n(row.vwap);
+ if(vwap===null){try{const date=new Date(Number(row.time)*1000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});const session=all.filter(x=>new Date(Number(x.time)*1000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'})===date);const vol=session.reduce((s,x)=>s+(n(x.volume)||0),0);if(vol>0)vwap=session.reduce((s,x)=>s+(((n(x.high)||0)+(n(x.low)||0)+(n(x.close)||0))/3)*(n(x.volume)||0),0)/vol;}catch(e){}}
+ const avgVol=hist.slice(-20).map(x=>n(x.volume));const currentVol=n(row.volume);const rvol=avgVol.length===20&&currentVol!==null&&avgVol.every(v=>v!==null)&&avgVol.reduce((a,b)=>a+b,0)>0?currentVol/(avgVol.reduce((a,b)=>a+b,0)/20):null;
+ const adx14=adx(all,14);
+ let trend=null;if([vwap,e9,e21].every(v=>v!==null)){const bounce=l<=e9&&e9<=h&&c>e9&&c>o;trend=c>vwap&&c>e9&&e9>e21?30:bounce?24:c>vwap&&c<e9?12:c<vwap&&c<e9?0:15;}
+ let volume=null;if(rvol!==null)volume=green&&rvol>=1.3?20:green&&rvol>=.9&&rvol<=1.29?12:green&&rvol<.8?5:!green&&rvol>=1.3?0:8;
+ const prevRsi=rsi(closes.slice(0,-1),14),rising=rsi14!==null&&prevRsi!==null&&rsi14>prevRsi;
+ let momentum=null;if(rsi14!==null&&adx14!==null)momentum=rsi14>=55&&rsi14<=72&&rising&&adx14>20?15:rsi14<30&&green?11:rsi14>76?4:rsi14<45&&!rising?0:7;
+ const components={candle_wick:candlePoints,trend,rvol:volume,rsi_adx:momentum};
+ if(Object.values(components).some(v=>v===null))return {status:'PARTIAL_DATA',components,body_percent:+body.toFixed(2),upper_wick_percent:+upper.toFixed(2),lower_wick_percent:+lower.toFixed(2),rvol:rvol===null?null:+rvol.toFixed(2),source_candle_time:row.time};
+ const score=Object.values(components).reduce((a,b)=>a+b,0);
+ return {status:'READY',green_probability:score,red_probability:100-score,components,body_percent:+body.toFixed(2),upper_wick_percent:+upper.toFixed(2),lower_wick_percent:+lower.toFixed(2),rvol:rvol===null?null:+rvol.toFixed(2),source_candle_time:row.time,calculation_source:'CENTRAL_ENGINE_LOCAL'};
+}
+
 async function processMarketAlerts(index,analysis,breakoutRadar,scandleDecision,centralDecision,strikePulseResult,strikePulseSide){
  if(analysis?.status!=='live'||analysis?.ai_analysis?.status!=='live')return;
  const candles=Array.isArray(analysis.candles)?analysis.candles:[];
@@ -373,11 +400,13 @@ export default function App(){
    const tf=smartScalpTimeframes||{};
    const five=Array.isArray(tf['5'])&&tf['5'].length?tf['5']:(analysisResolution==='5'&&Array.isArray(marketAnalysis?.candles)?marketAnalysis.candles:[]);
    const entry=scandleEntryTimeframe==='5'?five:tf[scandleEntryTimeframe];
+   const localProbability={next_1m_probability:calculateLocalNextCandleProbability(tf['1']),next_3m_probability:calculateLocalNextCandleProbability(tf['3'])};
+   if(active)setScandleDecision(previous=>({...previous,...localProbability}));
    if(!Array.isArray(five)||five.length<30||!Array.isArray(entry)||entry.length<22){
     const fiveCount=Array.isArray(five)?five.length:0;
     const entryCount=Array.isArray(entry)?entry.length:0;
     const message=fiveCount<30?'Waiting for verified 5M candles: '+fiveCount+'/30':'Waiting for verified '+scandleEntryTimeframe+'M candles: '+entryCount+'/22';
-    if(active)setScandleDecision(previous=>previous?.next_5m_probability?.status==='READY'?previous:{status:'PENDING',message});
+    if(active)setScandleDecision(previous=>({...previous,...localProbability,status:'PENDING',message}));
     return;
    }
    const last=five[five.length-1];
@@ -391,9 +420,9 @@ export default function App(){
     const response=await fetch('https://fyers-smart-ai-1.onrender.com/scandle-engine/decision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await response.json();
     if(!response.ok)throw new Error('SCandle calculation unavailable');
-    if(active&&AppState.currentState==='active')setScandleDecision(data);
+    if(active&&AppState.currentState==='active')setScandleDecision({...data,...localProbability});
    }catch(e){
-    if(active&&AppState.currentState==='active')setScandleDecision(previous=>previous?.next_5m_probability?.status==='READY'?previous:{status:'PENDING',message:'Calculation temporarily unavailable; retrying with the next verified candle snapshot.'});
+    if(active&&AppState.currentState==='active')setScandleDecision(previous=>({...previous,...localProbability,status:'PENDING',message:'5M service temporarily unavailable; 1M / 3M use verified local candle calculations.'}));
    }
   };
   run();
