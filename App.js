@@ -174,6 +174,47 @@ function buildCandleAnatomy(candles,nowMs=Date.now()){
  return {status:'READY',reason:'',range,body,upper,lower,bodyRatio,upperRatio,lowerRatio,buyPressure,sellPressure,pressureScore,shapeScore,rawScore,volumeRatio,rangeRatio,volumeDelta,finalScore,confidence,pattern,regime,signal,elapsed,closed,tickVelocity:null,tickStatus:'PENDING',volumeStatus:volumeRatio===null?'PENDING':volumeRatio>=1.5?'VOLUME SURGE':'NORMAL VOLUME',rangeStatus:rangeRatio===null?'PENDING':rangeRatio>=1.3?'WIDE EXPANSION / ACTIVE VOLATILITY':'NORMAL RANGE'};
 }
 
+
+function buildTrendVerdict(candlesByTf,indicators,nowMs=Date.now()){
+ const n=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+ const clamp=v=>Math.max(0,Math.min(100,v));
+ const ema=(values,period)=>{if(values.length<period)return null;const k=2/(period+1);let e=values.slice(0,period).reduce((a,b)=>a+b,0)/period;for(let i=period;i<values.length;i++)e=values[i]*k+e*(1-k);return e;};
+ const tf=candlesByTf||{},one=Array.isArray(tf['1'])?tf['1']:[],five=Array.isArray(tf['5'])?tf['5']:[],fifteen=Array.isArray(tf['15'])?tf['15']:[];
+ const closeSeries=arr=>arr.map(x=>n(x.close)).filter(x=>x!==null);
+ const close=closeSeries(one),last=one[one.length-1],price=last?n(last.close):null;
+ const e9=ema(close,9),e21=ema(close,21),vwap=n(indicators?.vwap);
+ const pending={status:'PENDING',score:null,strength:null,verdict:'DATA PENDING',action:'WAIT • VERIFIED DATA REQUIRED',confidence:null,reason:'Waiting for verified Central Engine inputs.'};
+ if(one.length<30||price===null)return {...pending,reason:'Need at least 30 verified 1-minute candles.'};
+ const emaScore=e9===null||e21===null||vwap===null?null:
+  (price>e9&&e9>e21&&price>vwap)?100:
+  (price>e9&&price>vwap&&e9<=e21)?80:
+  (price<e9&&e9<e21&&price<vwap)?0:
+  (price<e9&&price<vwap&&e9>=e21)?20:50;
+ const pivots=(arr,key)=>{const out=[];for(let i=2;i<arr.length-2;i++){const v=n(arr[i][key]);if(v===null)continue;let ok=true;for(let j=i-2;j<=i+2;j++){if(j===i)continue;const other=n(arr[j][key]);if(other===null||(key==='high'?other>=v:other<=v)){ok=false;break;}}if(ok)out.push(v);}return out;};
+ const highs=pivots(one,'high'),lows=pivots(one,'low');
+ const structScore=highs.length>=2&&lows.length>=2?(highs.at(-1)>highs.at(-2)&&lows.at(-1)>lows.at(-2)?100:highs.at(-1)<highs.at(-2)&&lows.at(-1)<lows.at(-2)?0:50):null;
+ const tr=[],plus=[],minus=[];
+ for(let i=1;i<one.length;i++){const a=one[i],b=one[i-1],h=n(a.high),l=n(a.low),pc=n(b.close),ph=n(a.high),pl=n(a.low);if([h,l,pc,ph,pl].some(x=>x===null))continue;tr.push(Math.max(h-l,Math.abs(h-pc),Math.abs(l-pc)));const up=ph-n(b.high),dn=n(b.low)-pl;plus.push(up>dn&&up>0?up:0);minus.push(dn>up&&dn>0?dn:0);}
+ let adx=null,pdi=null,mdi=null;
+ if(tr.length>=28){const k=tr.length-14;const atr=tr.slice(k).reduce((a,b)=>a+b,0)/14,ps=plus.slice(k).reduce((a,b)=>a+b,0)/14,ms=minus.slice(k).reduce((a,b)=>a+b,0)/14;if(atr>0){pdi=ps/atr*100;mdi=ms/atr*100;const dx=[];for(let i=k;i<tr.length;i++){const t=tr.slice(Math.max(k,i-13),i+1).reduce((a,b)=>a+b,0)/Math.min(14,i-k+1);const p=plus.slice(Math.max(k,i-13),i+1).reduce((a,b)=>a+b,0)/Math.min(14,i-k+1);const m=minus.slice(Math.max(k,i-13),i+1).reduce((a,b)=>a+b,0)/Math.min(14,i-k+1);const pp=t?p/t*100:0,mm=t?m/t*100:0;dx.push(pp+mm?Math.abs(pp-mm)/(pp+mm)*100:0);}adx=dx.reduce((a,b)=>a+b,0)/dx.length;}}
+ const adxScore=adx===null||pdi===null||mdi===null?null:pdi>mdi?50+50*Math.min(adx/35,1):mdi>pdi?50-50*Math.min(adx/35,1):50;
+ const changes=close.slice(-15).slice(1).map((v,i)=>v-close.slice(-15)[i]);const gains=changes.map(x=>Math.max(0,x)),losses=changes.map(x=>Math.max(0,-x));const avgGain=gains.length?gains.reduce((a,b)=>a+b,0)/gains.length:0,avgLoss=losses.length?losses.reduce((a,b)=>a+b,0)/losses.length:0;const rsi=avgLoss===0?(avgGain===0?50:100):100-100/(1+avgGain/avgLoss);
+ const scores=[emaScore,structScore,adxScore,rsi];const ready=scores.every(x=>x!==null);
+ const score=ready?clamp(.30*emaScore+.25*structScore+.25*adxScore+.20*rsi):null;
+ const strength=score===null?null:Math.abs(score-50)*2;
+ const verdict=score===null?'DATA PENDING':score>=80?'STRONG UPTREND':score>=60?'UPTREND':score>=40?'SIDEWAYS':score>=20?'DOWNTREND':'STRONG DOWNTREND';
+ const action=score===null?'WAIT • VERIFIED DATA REQUIRED':score>=80?'ONLY CE / BUY SETUPS':score>=60?'CE / BUY ON DIPS':score>=40?'NO TRADE / RANGE BOUND':score>=20?'PE / SELL ON RISES':'ONLY PE / SELL SETUPS';
+ const direction=score===null?null:score>50?'UP':score<50?'DOWN':'NEUTRAL';
+ const tfDir=arr=>{const cs=closeSeries(arr);if(cs.length<22)return null;const a=ema(cs,9),b=ema(cs,21),p=cs[cs.length-1];return a===null||b===null?null:p>a&&a>b?'UP':p<a&&a<b?'DOWN':'NEUTRAL';};
+ const dirs=[tfDir(one),tfDir(five),tfDir(fifteen)];
+ const mtf=direction&&direction!=='NEUTRAL'&&dirs.every(x=>x!==null)?dirs.filter(x=>x===direction).length/3:null;
+ const time=n(last.time),start=time===null?null:(time>1e12?time:time*1000),elapsed=start===null?null:Math.max(0,Math.min(60,(nowMs-start)/1000));
+ const ftime=elapsed===null?null:Math.min(elapsed/60,1),fadx=adx===null?null:Math.min(adx/35,1);
+ const confidence=ftime===null||fadx===null||mtf===null?null:clamp((.35*ftime+.35*fadx+.30*mtf)*100);
+ const tickVelocity=null;
+ return {status:ready?'READY':'PARTIAL',score,strength,verdict,action,confidence,emaScore,structScore,adxScore,rsiScore:rsi,adx,pdi,mdi,rsi,price,e9,e21,vwap,dirs,mtf,elapsed,tickVelocity,reason:ready?'':'One or more verified inputs are unavailable; score remains pending.',battery:score===null?0:Math.max(1,Math.min(6,Math.ceil((score+0.00001)/100*6)))};
+}
+
 export default function App(){
  const livePulse=useRef(new Animated.Value(1)).current;
  useEffect(()=>{const animation=Animated.loop(Animated.sequence([Animated.timing(livePulse,{toValue:0.2,duration:550,useNativeDriver:true}),Animated.timing(livePulse,{toValue:1,duration:550,useNativeDriver:true})]));animation.start();return()=>animation.stop();},[livePulse]);
@@ -313,6 +354,7 @@ export default function App(){
  const nextCandleBull=scandleProbability?.status==='READY'&&Number.isFinite(Number(scandleProbability.green_probability))?Number(scandleProbability.green_probability):null;
  const nextCandleBear=scandleProbability?.status==='READY'&&Number.isFinite(Number(scandleProbability.red_probability))?Number(scandleProbability.red_probability):null;
  const candleAnatomy=useMemo(()=>buildCandleAnatomy(smartScalpTimeframes?.['1']||[]),[smartScalpTimeframes]);
+ const trendVerdict=useMemo(()=>buildTrendVerdict(smartScalpTimeframes,analysisIndicators),[smartScalpTimeframes,analysisIndicators]);
  const riskScore=aiReady&&aiAnalysis.risk_score!==null&&aiAnalysis.risk_score!==undefined&&Number.isFinite(Number(aiAnalysis.risk_score))?Math.max(0,Math.min(100,Number(aiAnalysis.risk_score))):null;
  const riskLevel=riskScore===null?'Awaiting data':aiRiskLevel(riskScore);
  const scalpCandles=marketAnalysis?.candles||[];
@@ -866,6 +908,48 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   </View>
   <View style={{borderTopWidth:1,borderColor:accent+'33',paddingTop:9,marginTop:3}}><Row label="Market Regime" value={candleAnatomy.regime}/><Row label="Candle Age" value={Math.floor(candleAnatomy.elapsed)+'s / 60s'+(candleAnatomy.closed?' • CLOSED':'')}/><Row label="Confidence Score" value={candleAnatomy.confidence===null?'PENDING':candleAnatomy.confidence.toFixed(1)+'%'}/><Row label="Shape / Pressure" value={candleAnatomy.shapeScore.toFixed(1)+' / '+candleAnatomy.pressureScore.toFixed(1)}/><Row label="Raw Anatomy Score" value={candleAnatomy.rawScore.toFixed(1)}/><Row label="Volume Adjustment" value={candleAnatomy.volumeDelta===null?'PENDING':(candleAnatomy.volumeDelta>0?'+':'')+candleAnatomy.volumeDelta}/></View>
  </>}
+
+</Card>
+<Card title="TREND VERDICT & STRENGTH" extra={<AppText style={trendVerdict.status==='READY'?s.green:s.accent}>{trendVerdict.status==='READY'?'● CENTRAL ENGINE':'● DATA PENDING'}</AppText>}>
+ <AppText style={[s.settingDesc,{marginBottom:10}]}>LIVE RADAR • {selectedIndex} • SCALPING RADAR • 1m TIMEFRAME</AppText>
+ <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-evenly',paddingVertical:12}}>
+  <View style={{width:74,height:156,borderWidth:2,borderColor:'#8C9AA0',borderRadius:14,padding:5,justifyContent:'flex-end',backgroundColor:bg}}>
+   {[0,1,2,3,4,5].map(i=>{const colors=['#FF3D57','#E57373','#FF9800','#FDD835','#81C784','#00E676'];const active=trendVerdict.battery>=i+1;return <View key={'power-'+i} style={{height:21,marginVertical:2,borderRadius:4,backgroundColor:active?colors[i]:'#263238',opacity:active?1:.35}}/>;})}
+  </View>
+  <View style={{alignItems:'center',minWidth:150}}>
+   <AppText style={{fontSize:38,fontWeight:'900',color:trendVerdict.score===null?muted:trendVerdict.score>=60?'#00E676':trendVerdict.score>=40?'#FDD835':'#FF3D57'}}>{trendVerdict.score===null?'--':trendVerdict.score.toFixed(1)}</AppText>
+   <AppText style={{fontSize:13,color:muted,fontWeight:'800'}}>/ 100 ⚡</AppText>
+   <AppText style={{fontSize:17,fontWeight:'900',textAlign:'center',color:trendVerdict.score===null?muted:trendVerdict.score>=60?'#00E676':trendVerdict.score>=40?'#FDD835':'#FF3D57',marginTop:7}}>{trendVerdict.verdict}</AppText>
+   <AppText style={s.settingDesc}>Trend Power: {trendVerdict.strength===null?'PENDING':trendVerdict.strength.toFixed(1)+'%'}</AppText>
+  </View>
+ </View>
+ <View style={{backgroundColor:bg,borderRadius:10,padding:11,marginBottom:12,borderWidth:1,borderColor:accent+'44'}}>
+  <AppText style={{fontSize:12,fontWeight:'900',textAlign:'center',color:trendVerdict.score===null?muted:trendVerdict.score>=60?'#00E676':trendVerdict.score>=40?'#90A4AE':'#FF3D57'}}>⚡ ACTION: {trendVerdict.action}</AppText>
+ </View>
+ <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between'}}>
+  {[
+   ['EMA & VWAP',trendVerdict.emaScore,'C > EMA9 / EMA21 / VWAP'],
+   ['MARKET STRUCTURE',trendVerdict.structScore,'Confirmed HH/HL or LH/LL'],
+   ['ADX (14)',trendVerdict.adxScore,trendVerdict.adx===null?'ADX / DI PENDING':'ADX '+trendVerdict.adx.toFixed(1)+' • +DI '+trendVerdict.pdi.toFixed(1)+' / -DI '+trendVerdict.mdi.toFixed(1)],
+   ['RSI (14)',trendVerdict.rsiScore,'Momentum score']
+  ].map(([label,value,desc])=><View key={label} style={{width:'48.5%',padding:10,backgroundColor:bg,borderRadius:10,borderWidth:1,borderColor:accent+'35',marginBottom:8}}>
+   <AppText style={{color:muted,fontSize:10,fontWeight:'900'}}>{label}</AppText>
+   <AppText style={{color:value===null?muted:value>=60?'#00E676':value<=40?'#FF6B78':'#FDD835',fontSize:21,fontWeight:'900',marginTop:4}}>{value===null?'PENDING':value.toFixed(1)+'%'}</AppText>
+   <View style={{height:6,backgroundColor:'#263238',borderRadius:5,marginTop:5,overflow:'hidden'}}><View style={{height:6,width:(value===null?0:value)+'%',backgroundColor:value===null?muted:value>=60?'#00E676':value<=40?'#FF6B78':'#FDD835'}}/></View>
+   <AppText style={[s.settingDesc,{marginTop:5}]}>{desc}</AppText>
+  </View>)}
+ </View>
+ <AppText style={[s.settingDesc,{fontWeight:'900',marginTop:5,marginBottom:7}]}>MULTI-TIMEFRAME POWER STATUS</AppText>
+ <View style={{flexDirection:'row',justifyContent:'space-between'}}>
+  {['1m','5m','15m','1h'].map((tf,i)=>{const dir=i===0?trendVerdict.dirs?.[0]:i===1?trendVerdict.dirs?.[1]:i===2?trendVerdict.dirs?.[2]:null;const label=dir==='UP'?'BUY ▲':dir==='DOWN'?'SELL ▼':dir==='NEUTRAL'?'NEUTRAL ▬':'PENDING';return <View key={tf} style={{width:'24%',paddingVertical:9,alignItems:'center',borderRadius:8,backgroundColor:bg,borderWidth:1,borderColor:accent+'33'}}><AppText style={{fontSize:11,color:muted,fontWeight:'900'}}>{tf}</AppText><AppText style={{fontSize:10,color:dir==='UP'?'#00E676':dir==='DOWN'?'#FF3D57':muted,fontWeight:'900',marginTop:3}}>{label}</AppText></View>;})}
+ </View>
+ <View style={{borderTopWidth:1,borderColor:accent+'33',paddingTop:9,marginTop:11}}>
+  <Row label="Confidence" value={trendVerdict.confidence===null?'PENDING':trendVerdict.confidence.toFixed(1)+'%'}/>
+  <Row label="Power Level" value={trendVerdict.score===null?'PENDING':trendVerdict.score.toFixed(1)+'/100'}/>
+  <Row label="Tick Speed" value="PENDING • Tick counters not supplied by candle snapshots"/>
+  <Row label="Candle Age" value={trendVerdict.elapsed===null?'PENDING':Math.floor(trendVerdict.elapsed)+'s / 60s'}/>
+ </View>
+ <AppText style={[s.settingDesc,{marginTop:7}]}>{trendVerdict.reason||'Scores calculated from existing verified Central Engine candle snapshots and shared indicators. Read-only; no orders.'}</AppText>
 </Card>
 </>:page==='performance'?<>
  <Card title="AI PERFORMANCE CENTER" extra={<AppText style={s.green}>● DAILY REPORT</AppText>}>
