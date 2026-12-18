@@ -805,31 +805,9 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   {(smartScalpDecision?.reasons||['Waiting for verified multi-timeframe inputs.']).map((reason,index)=><AppText key={'scalp-reason-'+index} style={s.settingDesc}>• {reason}</AppText>)}
   <AppText style={s.settingDesc}>No Trade Zone is enabled. The Engine requires valid 1m entry and 3m trend candles, Central Engine confirmation, a fresh live option chain, confirming OI and complete contract Greeks. Check the reasons above for any missing input.</AppText>
  </Card>
- <Card title="SMART AI ENGINE DECISION" extra={<AppText style={smartScalpDecision?.status==='ready'?s.green:s.accent}>{smartScalpDecision?.status==='ready'?'● VERIFIED SETUP':'● WAIT'}</AppText>}>
-  <AppText style={{fontSize:27,fontWeight:'900',color:smartScalpDecision?.signal==='BUY CE'?green:smartScalpDecision?.signal==='BUY PE'?'#F06B72':accent,textAlign:'center',paddingVertical:12}}>{smartScalpDecision?.signal||'WAIT'}</AppText>
-  <Row label="AI selected contract" value={smartScalpDecision?.selected_contract?String(smartScalpDecision.selected_contract.strike_price)+' '+smartScalpDecision.selected_contract.option_type:'--'}/>
-  <Row label="Trade Quality Score" value={smartScalpDecision?.trade_quality_score!==null&&smartScalpDecision?.trade_quality_score!==undefined?String(smartScalpDecision.trade_quality_score)+'/100':'--'}/>
-  <Row label="Market bias" value={smartScalpDecision?.direction||'PENDING'}/>
-  <Row label="Entry / Stop Loss" value={smartScalpDecision?.entry!==null&&smartScalpDecision?.entry!==undefined?showMetric(smartScalpDecision.entry)+' / '+showMetric(smartScalpDecision.stop_loss):'--'}/>
-  <Row label="Target 1 / Target 2" value={smartScalpDecision?.target_1!==null&&smartScalpDecision?.target_1!==undefined?showMetric(smartScalpDecision.target_1)+' / '+showMetric(smartScalpDecision.target_2):'--'}/>
-  <Row label="Risk" value={riskScore===null?'--':riskScore+'/100 • '+riskLevel}/>
-  <Row label="Decision explanation" value={(smartScalpDecision?.reasons||['Waiting for verified 1m entry and 3m trend inputs.']).join(' ')}/>
- </Card>
- <Card title="TECHNICAL + OPTION GREEKS">
-  <Row label="EMA 20 / EMA 50" value={showMetric(analysisIndicators.ema20)+' / '+showMetric(analysisIndicators.ema50)}/>
-  <Row label="RSI / MACD" value={showMetric(analysisIndicators.rsi14)+' / '+showMetric(analysisIndicators.macd,4)}/>
-  <Row label="VWAP / Breakout" value={showMetric(analysisIndicators.vwap)+' / '+(aiReady?aiValue(aiAnalysis.breakout_status):'WAITING')}/>
-  <Row label="IV / Delta" value={showMetric(scalpContract?.iv)+' / '+showMetric(scalpContract?.delta,4)}/>
-  <Row label="Gamma / Theta / Vega" value={showMetric(scalpContract?.gamma,5)+' / '+showMetric(scalpContract?.theta,4)+' / '+showMetric(scalpContract?.vega,4)}/>
-  <Row label="OI / OI change / Volume" value={scalpContract?optionFmt(scalpContract.oi)+' / '+optionFmt(scalpContract.oi_change)+' / '+optionFmt(scalpContract.volume):'--'}/>
-  <Row label="Greeks availability" value={scalpGreeks?'Available from FYERS':'Missing • WAIT'}/>
-  <AppText style={s.settingDesc}>No synthetic market values. If live data or required Greeks are missing, the AI decision remains WAIT.</AppText>
- </Card>
- <Card title="READ ONLY • SAFETY">
-  <Row label="Order execution" value="DISABLED"/>
-  <Row label="Data source" value="Existing FYERS feed only"/>
-  <AppText style={s.settingDesc}>Targets are illustrative reference levels, not guaranteed fills or returns. This section does not place orders.</AppText>
- </Card>
+ 
+ 
+ 
  </>:page==='performance'?<>
  <Card title="AI PERFORMANCE CENTER" extra={<AppText style={s.green}>● DAILY REPORT</AppText>}>
   <AppText style={s.settingDesc}>Signal outcomes are checked against the next available verified candle close. This is measured historical direction accuracy, not a profit guarantee.</AppText>
