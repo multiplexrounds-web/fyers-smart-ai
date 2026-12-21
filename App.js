@@ -111,6 +111,58 @@ function calculateLocalNextCandleProbability(candles){
  return {status:'READY',green_probability:score,red_probability:100-score,components,body_percent:+body.toFixed(2),upper_wick_percent:+upper.toFixed(2),lower_wick_percent:+lower.toFixed(2),rvol:rvol===null?null:+rvol.toFixed(2),source_candle_time:row.time,calculation_source:'CENTRAL_ENGINE_LOCAL'};
 }
 
+
+function calculateRsiCombined(candles,timeframe,nowMs=Date.now()){
+ const pending={status:'PENDING',rsi7:null,rsi28:null,previousRsi7:null,velocity7:null,simpleCombined:null,weightedCombined:null,spread:null,spreadZone:'PENDING',gaugeScore:null,gaugeZone:'PENDING',verdict:'PENDING',caption:'Waiting for verified closed candles.',rsi7Zone:'PENDING',rsi28Zone:'PENDING'};
+ if(!Array.isArray(candles))return pending;
+ const minutes=Number(timeframe);
+ const closed=candles.filter(c=>{
+  const raw=Number(c?.time);
+  const parsed=Number.isFinite(raw)?raw:(typeof c?.time==='string'?Date.parse(c.time):NaN);
+  if(!Number.isFinite(parsed))return false;
+  const startMs=parsed>1e12?parsed:parsed*1000;
+  return startMs+minutes*60000<=nowMs;
+ });
+ if(closed.length<29)return {...pending,caption:'Need 29 closed '+minutes+'M candles ('+closed.length+'/29).'};
+ const closes=closed.map(c=>Number(c?.close));
+ if(closes.some(v=>!Number.isFinite(v)))return {...pending,status:'DATA_UNAVAILABLE',caption:'Invalid close-price data.'};
+ const rsiSeries=period=>{
+  if(closes.length<period+1)return [];
+  const changes=closes.slice(1).map((v,i)=>v-closes[i]);
+  let avgGain=changes.slice(0,period).reduce((s,v)=>s+Math.max(v,0),0)/period;
+  let avgLoss=changes.slice(0,period).reduce((s,v)=>s+Math.max(-v,0),0)/period;
+  const value=()=>avgLoss===0?(avgGain===0?50:100):100-(100/(1+avgGain/avgLoss));
+  const values=Array(period).fill(null);
+  values.push(value());
+  for(let i=period;i<changes.length;i++){
+   avgGain=(avgGain*(period-1)+Math.max(changes[i],0))/period;
+   avgLoss=(avgLoss*(period-1)+Math.max(-changes[i],0))/period;
+   values.push(value());
+  }
+  return values;
+ };
+ const fast=rsiSeries(7),slow=rsiSeries(28);
+ const rsi7=fast[fast.length-1],previousRsi7=fast[fast.length-2],rsi28=slow[slow.length-1];
+ if(![rsi7,previousRsi7,rsi28].every(Number.isFinite))return {...pending,caption:'RSI calculation inputs are incomplete.'};
+ const velocity7=rsi7-previousRsi7,spread=rsi7-rsi28;
+ const simpleCombined=(rsi7+rsi28)/2;
+ const weightedCombined=rsi7*0.60+rsi28*0.40;
+ const adjustment=Math.max(-10,Math.min(10,spread*0.5));
+ const gaugeScore=Math.max(0,Math.min(100,weightedCombined+adjustment));
+ const spreadZone=spread>5?'BULLISH MOMENTUM':spread< -5?'BEARISH MOMENTUM':'NEUTRAL ZONE';
+ const rsi7Zone=rsi7>70?'OVERBOUGHT':rsi7>=60?'STRONG BULLISH MOMENTUM':rsi7>=40?'NEUTRAL / SIDEWAYS':rsi7>=30?'BEARISH PRESSURE':'OVERSOLD';
+ const rsi28Zone=rsi28>=55?'STRONG UPTREND':rsi28>=50?'MILD BULLISH':rsi28>=45?'MILD BEARISH':'STRONG DOWNTREND';
+ let verdict='NEUTRAL',caption='स्पष्ट ट्रेंड नाही / प्रतीक्षा करा';
+ if(rsi7>75&&rsi28>65){verdict='OVERBOUGHT WARNING';caption='प्रॉफिट बुकिंगची शक्यता';}
+ else if(rsi7<25&&rsi28<35){verdict='OVERSOLD WARNING';caption='बाऊन्स बॅकची शक्यता';}
+ else if(rsi28>50&&previousRsi7<=40&&velocity7>0){verdict='PULLBACK BUY';caption='अपट्रेंडमध्ये करेक्शननंतर उसळी';}
+ else if(rsi28<50&&previousRsi7>=60&&velocity7<0){verdict='PULLBACK SELL';caption='डाउनट्रेंडमध्ये उसळीनंतर घसरण';}
+ else if(rsi28>50&&spread>5&&velocity7>0){verdict='STRONG BULLISH';caption='अपट्रेंडमध्ये मजबूत खरेदीचा वेग';}
+ else if(rsi28<50&&spread< -5&&velocity7<0){verdict='STRONG BEARISH';caption='डाउनट्रेंडमध्ये मजबूत विक्रीचा वेग';}
+ const gaugeZone=gaugeScore>=65?'BULLISH POWER':gaugeScore<35?'BEARISH POWER':'NEUTRAL / CONSOLIDATION';
+ return {status:'READY',rsi7,rsi28,previousRsi7,velocity7,simpleCombined,weightedCombined,spread,spreadZone,gaugeScore,gaugeZone,verdict,caption,rsi7Zone,rsi28Zone,closedCandleCount:closed.length,adjustment};
+}
+
 async function processMarketAlerts(index,analysis,breakoutRadar,scandleDecision,centralDecision,strikePulseResult,strikePulseSide){
  if(analysis?.status!=='live'||analysis?.ai_analysis?.status!=='live')return;
  const candles=Array.isArray(analysis.candles)?analysis.candles:[];
@@ -365,6 +417,7 @@ export default function App(){
  const [latestCentralTick,setLatestCentralTick]=useState(null);
  const lastCentralTickSentAt=useRef(0);
  const [analysisResolution,setAnalysisResolution]=useState('5');
+ const [rsiCombinedTimeframe,setRsiCombinedTimeframe]=useState('5');
  const [selectedChartCandleIndex,setSelectedChartCandleIndex]=useState(null);
  const [marketAnalysis,setMarketAnalysis]=useState(null);
  const [analysisStatus,setAnalysisStatus]=useState('connecting');
@@ -782,6 +835,16 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  const chartCandleGeometry=useMemo(()=>chartScreenActive?visibleCandles.map((c,i)=>{const up=Number(c.close)>=Number(c.open);const top=((candleMax-Number(c.high))/candleRange)*145;const height=Math.max(2,((Number(c.high)-Number(c.low))/candleRange)*145);const bodyHeight=Math.max(2,(Math.abs(Number(c.close)-Number(c.open))/candleRange)*145);const bodyTop=((candleMax-Math.max(Number(c.open),Number(c.close)))/candleRange)*145;const width=Math.max(3,Math.min(8,260/Math.min(45,visibleCandles.length)));const validVolume=Number.isFinite(Number(c.volume))&&Number(c.volume)>=0;return {key:c.time||i,index:i,up,top:Math.max(0,top),height:Math.max(2,height),bodyHeight,bodyTop:Math.max(0,bodyTop),width,active:i===chartSelectedIndex,volumeHeight:validVolume?Math.max(2,(Number(c.volume)/volumeStats.max)*40):0};}):[],[chartScreenActive,visibleCandles,candleMax,candleRange,chartSelectedIndex]);
  const chartFmt=value=>value===null||value===undefined||!Number.isFinite(Number(value))?'--':Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  const chartTime=value=>{if(value===null||value===undefined)return '--';const numeric=Number(value);if(Number.isFinite(numeric)&&numeric>1000000000)return new Date(numeric<1000000000000?numeric*1000:numeric).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});return String(value);};
+ const rsiCombinedCandles=rsiCombinedTimeframe==='5'&&analysisResolution==='5'?liveCandles:(smartScalpTimeframes?.[rsiCombinedTimeframe]||[]);
+ const rsiCombined=useMemo(()=>{
+  const current=calculateRsiCombined(rsiCombinedCandles,rsiCombinedTimeframe,Date.now());
+  const reference=calculateRsiCombined(smartScalpTimeframes?.['15']||[],'15',Date.now());
+  return {...current,reference15mRsi28:reference.status==='READY'?reference.rsi28:null};
+ },[rsiCombinedCandles,rsiCombinedTimeframe,smartScalpTimeframes,time]);
+ const rsiVerdictColor=rsiCombined.verdict==='STRONG BULLISH'||rsiCombined.verdict==='PULLBACK BUY'?'#20C779':rsiCombined.verdict==='STRONG BEARISH'||rsiCombined.verdict==='PULLBACK SELL'?'#F06B72':rsiCombined.verdict.includes('WARNING')?'#F4B942':muted;
+ const rsiGaugeColor=rsiCombined.gaugeScore===null?muted:rsiCombined.gaugeScore>=65?'#20C779':rsiCombined.gaugeScore<35?'#F06B72':'#D9A62A';
+ const rsiValue=value=>value===null||value===undefined?'--':chartFmt(value);
+
  const CandleChart=()=> <View style={s.chartPanel}>
   <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',marginBottom:8}}>
    <View style={{minWidth:'28%',paddingVertical:3}}><AppText style={s.chartCaption}>LIVE LTP</AppText><AppText style={{fontSize:18,fontWeight:'900',color:chartHasLivePrice?accent:fg}}>{chartFmt(chartHasLivePrice?chartLivePrice:chartSelectedCandle?.close)}</AppText><AppText style={{fontSize:10,color:Number(chartQuote?.change)>=0?green:'#F06B72'}}>{chartQuote?.change!==null&&chartQuote?.change!==undefined?(Number(chartQuote.change)>=0?'+':'')+chartFmt(chartQuote.change)+' ('+chartFmt(chartQuote.change_percent)+'%)':'--'}</AppText></View>
@@ -811,7 +874,32 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  <Card title="EXPLORE VGROW"><View style={s.marketGrid}>{HOME_EXPLORE_ITEMS.map(item=><TouchableOpacity key={item.id} onPress={()=>setPage(item.id)} style={[s.marketCard,{minHeight:100}]}><AppText style={[s.marketValue,{fontSize:22,color:accent,marginTop:0}]}>{item.symbol}</AppText><View style={{flexDirection:"row",alignItems:"center",flexWrap:"wrap"}}><AppText style={[s.marketName,{marginTop:7}]}>{item.name}</AppText><InfoButton label={item.name}/></View><AppText style={s.marketChange}>{item.desc}</AppText><AppText style={[s.accent,{fontSize:10,marginTop:7}]}>OPEN SECTION →</AppText></TouchableOpacity>)}</View></Card>
  </>:page==='chart'?<>
  <Card title="CANDLESTICK CHART" extra={<AppText style={analysisStatus==='live'?s.green:s.accent}>● {analysisStatus==='live'?'FYERS LIVE':analysisStatus.toUpperCase()}</AppText>}>{CandleChart()}<AppText style={s.eyebrow}>TIMEFRAME</AppText><View style={s.wrap}>{CHART_TIMEFRAMES.map(([label,value])=><TouchableOpacity key={value} onPress={()=>setAnalysisResolution(value)} style={[s.chip,{borderColor:analysisResolution===value?accent:'#77847755',backgroundColor:analysisResolution===value?accent+'20':'transparent'}]}><AppText style={[s.chipText,{color:analysisResolution===value?accent:fg}]}>{label}</AppText></TouchableOpacity>)}</View></Card>
-  <Card title="NEXT CANDLE PROBABILITY" extra={<View style={{alignItems:'flex-end'}}><AppText style={{fontSize:10,fontWeight:'900',color:accent}}>{scandleProbabilityTimeframe}M SCANDLE ENGINE</AppText><AppText style={{fontSize:9,fontWeight:'900',color:scandleProbability?.status==='READY'?green:muted,marginTop:3}}>STATUS: {scandleProbability?.status||'PENDING'}</AppText></View>}>
+  
+<Card title="RSI COMBINED" extra={<AppText style={{fontSize:10,fontWeight:'900',color:accent}}>WILDER RSI • IN-MEMORY</AppText>}>
+ <AppText style={[s.settingDesc,{marginBottom:9}]}>RSI 7 Fast Momentum + RSI 28 Main Trend • फक्त बंद झालेल्या कॅण्डल्सवर गणना</AppText>
+ <View style={[s.wrap,{marginTop:0,marginBottom:8}]}>{['1','3','5'].map(value=><TouchableOpacity key={'rsi-'+value} onPress={()=>setRsiCombinedTimeframe(value)} style={[s.chip,{borderColor:rsiCombinedTimeframe===value?accent:'#77847755',backgroundColor:rsiCombinedTimeframe===value?accent+'20':'transparent'}]}><AppText style={[s.chipText,{color:rsiCombinedTimeframe===value?accent:fg}]}>{value}M{rsiCombinedTimeframe===value?' ✓':''}</AppText></TouchableOpacity>)}</View>
+ {rsiCombined.status==='READY'?<>
+  <View style={{flexDirection:'row',gap:8}}>
+   <View style={{flex:1,padding:11,borderRadius:10,backgroundColor:'#20C77912',borderWidth:1,borderColor:'#20C77955'}}><AppText style={{fontSize:10,fontWeight:'900',color:muted}}>RSI 7</AppText><AppText style={{fontSize:24,fontWeight:'900',color:'#20C779',marginTop:3}}>{rsiValue(rsiCombined.rsi7)}</AppText><AppText style={{fontSize:9,color:muted,marginTop:3}}>{rsiCombined.rsi7Zone}</AppText></View>
+   <View style={{flex:1,padding:11,borderRadius:10,backgroundColor:'#42B8FF12',borderWidth:1,borderColor:'#42B8FF55'}}><AppText style={{fontSize:10,fontWeight:'900',color:muted}}>RSI 28</AppText><AppText style={{fontSize:24,fontWeight:'900',color:'#42B8FF',marginTop:3}}>{rsiValue(rsiCombined.rsi28)}</AppText><AppText style={{fontSize:9,color:muted,marginTop:3}}>{rsiCombined.rsi28Zone}</AppText></View>
+  </View>
+  <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',marginTop:9}}>
+   {[['SIMPLE RSI',rsiCombined.simpleCombined],['WEIGHTED RSI',rsiCombined.weightedCombined],['SPREAD',rsiCombined.spread],['VELOCITY 7',rsiCombined.velocity7]].map(([label,value])=><View key={label} style={{width:'48%',paddingVertical:7,borderBottomWidth:1,borderColor:'#77847733'}}><AppText style={s.chartCaption}>{label}</AppText><AppText style={{fontSize:14,fontWeight:'900',color:label==='SPREAD'?(value>5?'#20C779':value< -5?'#F06B72':fg):fg,marginTop:3}}>{label==='SPREAD'&&value>0?'+':''}{rsiValue(value)}</AppText></View>)}
+  </View>
+  <View style={{marginTop:10,padding:11,borderRadius:10,borderWidth:1,borderColor:rsiVerdictColor+'88',backgroundColor:rsiVerdictColor+'12'}}>
+   <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}><AppText style={s.chartCaption}>FINAL VERDICT</AppText><AppText style={{fontSize:11,fontWeight:'900',color:rsiVerdictColor}}>{rsiCombined.verdict}</AppText></View>
+   <AppText style={{fontSize:11,color:fg,marginTop:5}}>{rsiCombined.caption}</AppText>
+  </View>
+  <View style={{marginTop:11}}>
+   <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}><AppText style={s.chartCaption}>STRENGTH GAUGE</AppText><AppText style={{fontSize:17,fontWeight:'900',color:rsiGaugeColor}}>{rsiValue(rsiCombined.gaugeScore)} / 100</AppText></View>
+   <View style={{height:10,backgroundColor:'#77847733',borderRadius:8,overflow:'hidden',marginTop:7}}><View style={{height:10,width:rsiCombined.gaugeScore===null?'0%':rsiCombined.gaugeScore+'%',backgroundColor:rsiGaugeColor,borderRadius:8}}/></View>
+   <AppText style={{fontSize:9,fontWeight:'900',color:rsiGaugeColor,marginTop:5}}>{rsiCombined.gaugeZone} • Spread adjustment {rsiCombined.adjustment>0?'+':''}{rsiValue(rsiCombined.adjustment)}</AppText>
+  </View>
+  <View style={{flexDirection:'row',justifyContent:'space-between',marginTop:10,paddingTop:8,borderTopWidth:1,borderColor:'#77847733'}}><AppText style={s.chartCaption}>15M RSI 28 TREND REFERENCE</AppText><AppText style={{fontSize:12,fontWeight:'900',color:fg}}>{rsiValue(rsiCombined.reference15mRsi28)}</AppText></View>
+  <AppText style={[s.settingDesc,{marginTop:7}]}>Spread: {rsiCombined.spreadZone} • {rsiCombined.closedCandleCount} closed candles • UI values rounded to 2 decimals.</AppText>
+ </>:<View style={{padding:12,borderRadius:10,backgroundColor:card,borderWidth:1,borderColor:accent+'44'}}><AppText style={{fontSize:12,fontWeight:'900',color:accent}}>{rsiCombined.status==='DATA_UNAVAILABLE'?'DATA UNAVAILABLE':'RSI DATA PENDING'}</AppText><AppText style={[s.settingDesc,{marginTop:5}]}>{rsiCombined.caption} Combined values remain -- until 29 valid closed candles are available.</AppText><View style={{flexDirection:'row',justifyContent:'space-between',marginTop:9,paddingTop:8,borderTopWidth:1,borderColor:'#77847733'}}><AppText style={s.chartCaption}>15M RSI 28 TREND REFERENCE</AppText><AppText style={{fontSize:12,fontWeight:'900',color:fg}}>{rsiValue(rsiCombined.reference15mRsi28)}</AppText></View></View>}
+</Card>
+<Card title="NEXT CANDLE PROBABILITY" extra={<View style={{alignItems:'flex-end'}}><AppText style={{fontSize:10,fontWeight:'900',color:accent}}>{scandleProbabilityTimeframe}M SCANDLE ENGINE</AppText><AppText style={{fontSize:9,fontWeight:'900',color:scandleProbability?.status==='READY'?green:muted,marginTop:3}}>STATUS: {scandleProbability?.status||'PENDING'}</AppText></View>}>
    <AppText style={[s.settingDesc,{marginBottom:10}]}>SCandle Engine • Selected timeframe candle probability</AppText>
    <View style={[s.wrap,{marginBottom:12}]}>{['1','3','5'].map(value=><TouchableOpacity key={value} onPress={()=>setScandleProbabilityTimeframe(value)} style={[s.chip,{borderColor:scandleProbabilityTimeframe===value?accent:'#77847755',backgroundColor:scandleProbabilityTimeframe===value?accent+'20':'transparent'}]}><AppText style={[s.chipText,{color:scandleProbabilityTimeframe===value?accent:fg}]}>{value} MIN{scandleProbabilityTimeframe===value?' ✓':''}</AppText></TouchableOpacity>)}</View>
    <AppText style={[s.settingDesc,{marginBottom:8,color:muted}]}>1M snapshot: {smartScalpTimeframeStatus['1']?.ok?'READY • '+smartScalpTimeframeStatus['1'].count+' candles':smartScalpTimeframeStatus['1']?.error||'Loading verified candles'}  |  3M snapshot: {smartScalpTimeframeStatus['3']?.ok?'READY • '+smartScalpTimeframeStatus['3'].count+' candles':smartScalpTimeframeStatus['3']?.error||'Loading verified candles'}</AppText>
