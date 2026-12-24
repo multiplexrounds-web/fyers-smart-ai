@@ -112,6 +112,27 @@ function calculateLocalNextCandleProbability(candles){
 }
 
 
+function calculateLiveChartOptionSignal(candles,timeframe,nowMs=Date.now()){
+ const pending={timeframe,status:'PENDING',ceScore:null,peScore:null,ceSignal:'PENDING',peSignal:'PENDING',message:'Waiting for verified closed candles.'};
+ if(!Array.isArray(candles))return pending;
+ const minutes=Number(timeframe);
+ const closed=candles.filter(c=>{const raw=Number(c?.time);const parsed=Number.isFinite(raw)?raw:(typeof c?.time==='string'?Date.parse(c.time):NaN);if(!Number.isFinite(parsed))return false;const startMs=parsed>1e12?parsed:parsed*1000;return startMs+minutes*60000<=nowMs;});
+ if(closed.length<22)return {...pending,message:'Need 22 closed '+minutes+'M candles ('+closed.length+'/22).'};
+ const closes=closed.map(c=>Number(c?.close));
+ if(closes.some(v=>!Number.isFinite(v)))return {...pending,status:'DATA_UNAVAILABLE',message:'Invalid candle close data.'};
+ const ema=(values,period)=>{if(values.length<period)return null;let value=values.slice(0,period).reduce((a,b)=>a+b,0)/period;const alpha=2/(period+1);for(let i=period;i<values.length;i++)value=alpha*values[i]+(1-alpha)*value;return value;};
+ const rsi=(values,period=14)=>{if(values.length<=period)return null;const changes=values.slice(1).map((v,i)=>v-values[i]);let gain=changes.slice(0,period).reduce((a,v)=>a+Math.max(v,0),0)/period;let loss=changes.slice(0,period).reduce((a,v)=>a+Math.max(-v,0),0)/period;for(let i=period;i<changes.length;i++){gain=(gain*(period-1)+Math.max(changes[i],0))/period;loss=(loss*(period-1)+Math.max(-changes[i],0))/period;}return loss===0?(gain===0?50:100):100-100/(1+gain/loss);};
+ const e9=ema(closes,9),e21=ema(closes,21),r=rsi(closes,14),last=closes[closes.length-1],prior=closes[closes.length-4];
+ if(![e9,e21,r,last,prior].every(Number.isFinite))return {...pending,status:'DATA_UNAVAILABLE',message:'Indicator inputs unavailable.'};
+ const trend=e9>e21?30:e9<e21?0:15;
+ const price=last>e9?25:last<e9?0:12.5;
+ const momentum=last>prior?20:last<prior?0:10;
+ const momentumRsi=r>=55?25:r<=45?0:12.5;
+ const ceScore=Math.round(trend+price+momentum+momentumRsi);
+ const peScore=100-ceScore;
+ return {timeframe,status:'READY',ceScore,peScore,ceSignal:ceScore>=70?'BUY':'WAIT',peSignal:peScore>=70?'BUY':'WAIT',rsi:r,ema9:e9,ema21:e21,closedCandleCount:closed.length,message:'EMA 9/21 • RSI 14 • 3-candle momentum'};
+}
+
 function calculateRsiCombined(candles,timeframe,nowMs=Date.now()){
  const pending={status:'PENDING',rsi7:null,rsi28:null,previousRsi7:null,velocity7:null,simpleCombined:null,weightedCombined:null,spread:null,spreadZone:'PENDING',gaugeScore:null,gaugeZone:'PENDING',verdict:'PENDING',caption:'Waiting for verified closed candles.',rsi7Zone:'PENDING',rsi28Zone:'PENDING'};
  if(!Array.isArray(candles))return pending;
@@ -417,6 +438,7 @@ export default function App(){
  const [latestCentralTick,setLatestCentralTick]=useState(null);
  const lastCentralTickSentAt=useRef(0);
  const [analysisResolution,setAnalysisResolution]=useState('5');
+ const chartOptionSignalResults=useMemo(()=>['1','3','5'].map(tf=>{const rows=Array.isArray(smartScalpTimeframes?.[tf])?smartScalpTimeframes[tf]:(analysisResolution===tf?liveCandles:[]);return calculateLiveChartOptionSignal(rows,tf,Date.now());}),[smartScalpTimeframes,analysisResolution,liveCandles,time]);
  const [rsiCombinedTimeframe,setRsiCombinedTimeframe]=useState('5');
  const [selectedChartCandleIndex,setSelectedChartCandleIndex]=useState(null);
  const [marketAnalysis,setMarketAnalysis]=useState(null);
@@ -854,6 +876,14 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
   <View style={{height:145,flexDirection:'row',position:'relative'}}>
    <View style={{width:'82%',height:145,position:'relative',overflow:'hidden'}}>
     {[0,1,2,3,4].map(i=><View key={'grid'+i} style={[s.chartGrid,{top:i*36.25}]}/>)}
+    <View pointerEvents="none" style={{position:'absolute',left:3,right:3,bottom:3,zIndex:8,paddingHorizontal:5,paddingVertical:4,borderRadius:7,backgroundColor:'#080D12E8',borderWidth:1,borderColor:accent+'88'}}>
+     <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:3}}><AppText style={{fontSize:8,fontWeight:'900',color:accent}}>LIVE CE / PE SIGNALS</AppText><AppText style={{fontSize:7,fontWeight:'800',color:muted}}>1M • 3M • 5M</AppText></View>
+     {chartOptionSignalResults.map(result=><View key={'chart-signal-'+result.timeframe} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:2,borderTopWidth:0.5,borderTopColor:'#77847744'}}>
+      <AppText style={{width:25,fontSize:8,fontWeight:'900',color:fg}}>{result.timeframe}M</AppText>
+      <AppText style={{flex:1,fontSize:8,fontWeight:'900',color:result.ceSignal==='BUY'?'#20C779':muted}}>CE {result.status==='READY'?result.ceSignal+' '+result.ceScore:'PENDING'}</AppText>
+      <AppText style={{flex:1,fontSize:8,fontWeight:'900',textAlign:'right',color:result.peSignal==='BUY'?'#F06B72':muted}}>PE {result.status==='READY'?result.peSignal+' '+result.peScore:'PENDING'}</AppText>
+     </View>)}
+    </View>
     {chartLiveY!==null?<View pointerEvents="none" style={{position:'absolute',left:0,right:0,top:chartLiveY,height:1.5,backgroundColor:accent,zIndex:3,opacity:0.95}}/>:null}
     {visibleCandles.length?<View style={s.candleRow}>{chartCandleGeometry.map(bar=><TouchableOpacity key={bar.key} activeOpacity={0.75} onPress={()=>setSelectedChartCandleIndex(bar.index)} style={{width:bar.width,height:145,position:'relative',alignItems:'center',justifyContent:'flex-start'}}><View style={{position:'absolute',top:0,bottom:0,width:1,backgroundColor:bar.active?accent:'transparent'}}/><View style={{position:'absolute',top:bar.top,height:bar.height,width:1.5,backgroundColor:bar.up?green:'#F06B72'}}/><View style={{position:'absolute',top:bar.bodyTop,height:bar.bodyHeight,width:bar.width,backgroundColor:bar.up?green:'#F06B72',borderRadius:1,borderWidth:bar.active?1:0,borderColor:fg}}/></TouchableOpacity>)}</View>:<View style={{height:145,alignItems:'center',justifyContent:'center'}}><AppText style={s.settingDesc}>{analysisStatus==='loading'?'Loading verified candles...':analysisStatus==='error'?'Candle data unavailable':'Waiting for verified candle data'}</AppText></View>}
    </View>
