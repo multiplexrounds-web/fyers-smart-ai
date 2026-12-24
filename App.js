@@ -112,25 +112,46 @@ function calculateLocalNextCandleProbability(candles){
 }
 
 
-function calculateLiveChartOptionSignal(candles,timeframe,nowMs=Date.now()){
- const pending={timeframe,status:'PENDING',ceScore:null,peScore:null,ceSignal:'PENDING',peSignal:'PENDING',message:'Waiting for verified closed candles.'};
- if(!Array.isArray(candles))return pending;
- const minutes=Number(timeframe);
- const closed=candles.filter(c=>{const raw=Number(c?.time);const parsed=Number.isFinite(raw)?raw:(typeof c?.time==='string'?Date.parse(c.time):NaN);if(!Number.isFinite(parsed))return false;const startMs=parsed>1e12?parsed:parsed*1000;return startMs+minutes*60000<=nowMs;});
- if(closed.length<22)return {...pending,message:'Need 22 closed '+minutes+'M candles ('+closed.length+'/22).'};
- const closes=closed.map(c=>Number(c?.close));
- if(closes.some(v=>!Number.isFinite(v)))return {...pending,status:'DATA_UNAVAILABLE',message:'Invalid candle close data.'};
- const ema=(values,period)=>{if(values.length<period)return null;let value=values.slice(0,period).reduce((a,b)=>a+b,0)/period;const alpha=2/(period+1);for(let i=period;i<values.length;i++)value=alpha*values[i]+(1-alpha)*value;return value;};
- const rsi=(values,period=14)=>{if(values.length<=period)return null;const changes=values.slice(1).map((v,i)=>v-values[i]);let gain=changes.slice(0,period).reduce((a,v)=>a+Math.max(v,0),0)/period;let loss=changes.slice(0,period).reduce((a,v)=>a+Math.max(-v,0),0)/period;for(let i=period;i<changes.length;i++){gain=(gain*(period-1)+Math.max(changes[i],0))/period;loss=(loss*(period-1)+Math.max(-changes[i],0))/period;}return loss===0?(gain===0?50:100):100-100/(1+gain/loss);};
- const e9=ema(closes,9),e21=ema(closes,21),r=rsi(closes,14),last=closes[closes.length-1],prior=closes[closes.length-4];
- if(![e9,e21,r,last,prior].every(Number.isFinite))return {...pending,status:'DATA_UNAVAILABLE',message:'Indicator inputs unavailable.'};
- const trend=e9>e21?30:e9<e21?0:15;
- const price=last>e9?25:last<e9?0:12.5;
- const momentum=last>prior?20:last<prior?0:10;
- const momentumRsi=r>=55?25:r<=45?0:12.5;
- const ceScore=Math.round(trend+price+momentum+momentumRsi);
- const peScore=100-ceScore;
- return {timeframe,status:'READY',ceScore,peScore,ceSignal:ceScore>=70?'BUY':'WAIT',peSignal:peScore>=70?'BUY':'WAIT',rsi:r,ema9:e9,ema21:e21,closedCandleCount:closed.length,message:'EMA 9/21 • RSI 14 • 3-candle momentum'};
+function calculateLiveChartBuySellSignals(candles,reference15m,timeframe,nowMs=Date.now()){
+ const minutes=Number(timeframe),output=[];
+ if(!Array.isArray(candles)||!Array.isArray(reference15m)||!['1','3','5'].includes(String(timeframe)))return output;
+ const timeMs=c=>{const raw=Number(c?.time),parsed=Number.isFinite(raw)?raw:(typeof c?.time==='string'?Date.parse(c.time):NaN);return Number.isFinite(parsed)?(parsed>1e12?parsed:parsed*1000):NaN;};
+ const closed=candles.filter(c=>{const t=timeMs(c);return Number.isFinite(t)&&t+minutes*60000<=nowMs;});
+ if(closed.length<29)return output;
+ const n=v=>{const x=Number(v);return v===null||v===undefined||v===''||!Number.isFinite(x)?null:x;};
+ const rsiAt=(rows,period,index)=>{
+  if(index<period)return null;let gain=0,loss=0;
+  for(let k=1;k<=period;k++){const d=n(rows[k]?.close)-n(rows[k-1]?.close);if(!Number.isFinite(d))return null;gain+=Math.max(d,0);loss+=Math.max(-d,0);}
+  gain/=period;loss/=period;
+  for(let k=period+1;k<=index;k++){const d=n(rows[k]?.close)-n(rows[k-1]?.close);if(!Number.isFinite(d))return null;gain=(gain*(period-1)+Math.max(d,0))/period;loss=(loss*(period-1)+Math.max(-d,0))/period;}
+  return loss===0?(gain===0?50:100):100-100/(1+gain/loss);
+ };
+ const emaAt=(rows,period,index)=>{
+  if(index<period-1)return null;let v=0;for(let k=0;k<period;k++){const c=n(rows[k]?.close);if(c===null)return null;v+=c;}v/=period;
+  const a=2/(period+1);for(let k=period;k<=index;k++){const c=n(rows[k]?.close);if(c===null)return null;v=(c-v)*a+v;}return v;
+ };
+ const atrAt=(rows,index)=>{
+  if(index<13)return null;const tr=[];
+  for(let k=0;k<=index;k++){const h=n(rows[k]?.high),l=n(rows[k]?.low),pc=k?n(rows[k-1]?.close):null;if(h===null||l===null||(k>0&&pc===null))return null;tr.push(k===0?h-l:Math.max(h-l,Math.abs(h-pc),Math.abs(l-pc)));}
+  let a=tr.slice(0,14).reduce((x,y)=>x+y,0)/14;for(let k=14;k<=index;k++)a=(a*13+tr[k])/14;return a;
+ };
+ const rsi15At=at=>{const rows=reference15m.filter(c=>{const t=timeMs(c);return Number.isFinite(t)&&t+900000<=at;});return rows.length>=29?rsiAt(rows,28,rows.length-1):null;};
+ let lastSignal=null,lastBuyIndex=-Infinity,lastSellIndex=-Infinity;
+ for(let i=28;i<closed.length;i++){
+  const row=closed[i],t=timeMs(row),o=n(row.open),h=n(row.high),l=n(row.low),c=n(row.close),p=n(closed[i-1]?.close);
+  if([o,h,l,c,p].some(v=>v===null)||h<l)continue;
+  const e9=emaAt(closed,9,i),e26=emaAt(closed,26,i),e9p=emaAt(closed,9,i-1),e26p=emaAt(closed,26,i-1),atr=atrAt(closed,i),r7=rsiAt(closed,7,i),r28=rsiAt(closed,28,i),r7p=rsiAt(closed,7,i-1),r15=rsi15At(t);
+  if([e9,e26,e9p,e26p,atr,r7,r28,r7p,r15].some(v=>v===null))continue;
+  const ranges=[];for(let k=i-20;k<i;k++){const hh=n(closed[k]?.high),ll=n(closed[k]?.low);if(hh===null||ll===null){ranges.length=0;break;}ranges.push(hh-ll);}if(ranges.length!==20)continue;
+  const avgRange=ranges.reduce((a,b)=>a+b,0)/20,spread=r7-r28,vel7=r7-r7p,base=r7*.6+r28*.4,gauge=Math.max(0,Math.min(100,base+Math.max(-10,Math.min(10,spread*.5))));
+  const highestHigh=Math.max(...closed.slice(i-10,i).map(x=>n(x.high)??-Infinity)),breakout=avgRange<atr*.70&&c>highestHigh;
+  const crossUp=e9>e26&&e9p<=e26p,crossDown=e9<e26&&e9p>=e26p,range=h-l,upperWick=h-Math.max(o,c);
+  const buyOK=r15>=50&&(crossUp||breakout)&&spread>5&&vel7>0&&gauge>=50&&gauge<=72&&lastSignal!=='BUY'&&(i-lastBuyIndex)>=8;
+  const sellOK=(r15<50||(gauge>=78&&vel7<0))&&(crossDown||c<o||upperWick>=range*.45)&&(spread< -5||(gauge>=78&&vel7<0))&&vel7<0&&lastSignal!=='SELL'&&(i-lastSellIndex)>=8;
+  if(buyOK){output.push({time:row.time,type:'B',price:l-Math.max(atr*.60,c*.001),index:i});lastSignal='BUY';lastBuyIndex=i;}
+  else if(sellOK){output.push({time:row.time,type:'S',price:h+Math.max(atr*.60,c*.001),index:i});lastSignal='SELL';lastSellIndex=i;}
+ }
+ return output;
 }
 
 function calculateRsiCombined(candles,timeframe,nowMs=Date.now()){
@@ -853,7 +874,9 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  },[chartScreenActive,visibleCandles,chartHasLivePrice,chartLivePrice]);
  const {candleMin,candleMax,candleRange,chartLiveY,chartScaleValues}=chartGeometry;
  const volumeStats=useMemo(()=>{if(!chartScreenActive)return {max:1,latest:null,sma:null,spike:false,signal:'NO VOLUME CONFIRMATION',values:[]};const values=visibleCandles.map(c=>Number(c.volume)).filter(v=>Number.isFinite(v)&&v>=0);const recent=values.slice(-20);const sma=recent.length===20?recent.reduce((sum,v)=>sum+v,0)/20:null;const latest=Number(chartSelectedCandle?.volume);const valid=Number.isFinite(latest)&&latest>=0;const spike=valid&&sma!==null&&sma>0&&latest>=sma*1.5;const direction=chartSelectedCandle&&Number(chartSelectedCandle.close)>=Number(chartSelectedCandle.open)?'BULLISH':'BEARISH';return {max:Math.max(1,...values),latest:valid?latest:null,sma,spike,signal:spike?direction+' VOLUME CONFIRMATION':'NO VOLUME CONFIRMATION',values};},[chartScreenActive,visibleCandles,chartSelectedCandle]);
- const chartCandleGeometry=useMemo(()=>chartScreenActive?visibleCandles.map((c,i)=>{const up=Number(c.close)>=Number(c.open);const top=((candleMax-Number(c.high))/candleRange)*145;const height=Math.max(2,((Number(c.high)-Number(c.low))/candleRange)*145);const bodyHeight=Math.max(2,(Math.abs(Number(c.close)-Number(c.open))/candleRange)*145);const bodyTop=((candleMax-Math.max(Number(c.open),Number(c.close)))/candleRange)*145;const width=Math.max(3,Math.min(8,260/Math.min(45,visibleCandles.length)));const validVolume=Number.isFinite(Number(c.volume))&&Number(c.volume)>=0;const sourceIndex=Math.max(0,liveCandles.length-visibleCandles.length)+i;const signalTime=Number(c.time)>1e12?Number(c.time)+Number(analysisResolution)*60000:Number(c.time)*1000+Number(analysisResolution)*60000;const signal=['1','3','5'].includes(analysisResolution)&&Number.isFinite(signalTime)?calculateLiveChartOptionSignal(liveCandles.slice(0,sourceIndex+1),analysisResolution,signalTime):null;const marker=signal?.status==='READY'?(signal.ceSignal==='BUY'?'CE':signal.peSignal==='BUY'?'PE':null):null;return {key:c.time||i,index:i,up,top:Math.max(0,top),height:Math.max(2,height),bodyHeight,bodyTop:Math.max(0,bodyTop),width,active:i===chartSelectedIndex,volumeHeight:validVolume?Math.max(2,(Number(c.volume)/volumeStats.max)*40):0,signalMarker:marker};}):[],[chartScreenActive,visibleCandles,liveCandles,analysisResolution,candleMax,candleRange,chartSelectedIndex]);
+ const chartSignalMarkers=useMemo(()=>calculateLiveChartBuySellSignals(liveCandles,smartScalpTimeframes?.['15']||[],analysisResolution,Date.now()),[liveCandles,smartScalpTimeframes,analysisResolution,time]);
+ const chartSignalByTime=useMemo(()=>new Map(chartSignalMarkers.map(x=>[String(x.time),x.type])),[chartSignalMarkers]);
+ const chartCandleGeometry=useMemo(()=>chartScreenActive?visibleCandles.map((c,i)=>{const up=Number(c.close)>=Number(c.open);const top=((candleMax-Number(c.high))/candleRange)*145;const height=Math.max(2,((Number(c.high)-Number(c.low))/candleRange)*145);const bodyHeight=Math.max(2,(Math.abs(Number(c.close)-Number(c.open))/candleRange)*145);const bodyTop=((candleMax-Math.max(Number(c.open),Number(c.close)))/candleRange)*145;const width=Math.max(3,Math.min(8,260/Math.min(45,visibleCandles.length)));const validVolume=Number.isFinite(Number(c.volume))&&Number(c.volume)>=0;const marker=chartSignalByTime.get(String(c.time))||null;return {key:c.time||i,index:i,up,top:Math.max(0,top),height:Math.max(2,height),bodyHeight,bodyTop:Math.max(0,bodyTop),width,active:i===chartSelectedIndex,volumeHeight:validVolume?Math.max(2,(Number(c.volume)/volumeStats.max)*40):0,signalMarker:marker};}):[],[chartScreenActive,visibleCandles,chartSignalByTime,candleMax,candleRange,chartSelectedIndex]);
  const chartFmt=value=>value===null||value===undefined||!Number.isFinite(Number(value))?'--':Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  const chartTime=value=>{if(value===null||value===undefined)return '--';const numeric=Number(value);if(Number.isFinite(numeric)&&numeric>1000000000)return new Date(numeric<1000000000000?numeric*1000:numeric).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});return String(value);};
  const rsiCombinedCandles=rsiCombinedTimeframe==='5'&&analysisResolution==='5'?liveCandles:(smartScalpTimeframes?.[rsiCombinedTimeframe]||[]);
@@ -876,7 +899,7 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
    <View style={{width:'82%',height:145,position:'relative',overflow:'hidden'}}>
     {[0,1,2,3,4].map(i=><View key={'grid'+i} style={[s.chartGrid,{top:i*36.25}]}/>)}
     {chartLiveY!==null?<View pointerEvents="none" style={{position:'absolute',left:0,right:0,top:chartLiveY,height:1.5,backgroundColor:accent,zIndex:3,opacity:0.95}}/>:null}
-    {visibleCandles.length?<View style={s.candleRow}>{chartCandleGeometry.map(bar=><TouchableOpacity key={bar.key} activeOpacity={0.75} onPress={()=>setSelectedChartCandleIndex(bar.index)} style={{width:bar.width,height:145,position:'relative',alignItems:'center',justifyContent:'flex-start'}}><View style={{position:'absolute',top:0,bottom:0,width:1,backgroundColor:bar.active?accent:'transparent'}}/>{bar.signalMarker?<View pointerEvents="none" style={{position:'absolute',left:(bar.width-26)/2,top:bar.signalMarker==='CE'?Math.max(1,bar.top-20):Math.min(122,bar.top+bar.height+2),zIndex:12,minWidth:26,paddingHorizontal:3,paddingVertical:2,borderRadius:4,alignItems:'center',backgroundColor:bar.signalMarker==='CE'?'#087D50':'#B93443'}}><AppText style={{fontSize:8,fontWeight:'900',color:'#FFFFFF'}}>{bar.signalMarker==='CE'?'▲ CE':'▼ PE'}</AppText></View>:null}<View style={{position:'absolute',top:bar.top,height:bar.height,width:1.5,backgroundColor:bar.up?green:'#F06B72'}}/><View style={{position:'absolute',top:bar.bodyTop,height:bar.bodyHeight,width:bar.width,backgroundColor:bar.up?green:'#F06B72',borderRadius:1,borderWidth:bar.active?1:0,borderColor:fg}}/></TouchableOpacity>)}</View>:<View style={{height:145,alignItems:'center',justifyContent:'center'}}><AppText style={s.settingDesc}>{analysisStatus==='loading'?'Loading verified candles...':analysisStatus==='error'?'Candle data unavailable':'Waiting for verified candle data'}</AppText></View>}
+    {visibleCandles.length?<View style={s.candleRow}>{chartCandleGeometry.map(bar=><TouchableOpacity key={bar.key} activeOpacity={0.75} onPress={()=>setSelectedChartCandleIndex(bar.index)} style={{width:bar.width,height:145,position:'relative',alignItems:'center',justifyContent:'flex-start'}}><View style={{position:'absolute',top:0,bottom:0,width:1,backgroundColor:bar.active?accent:'transparent'}}/>{bar.signalMarker?<View pointerEvents="none" style={{position:'absolute',left:(bar.width-26)/2,top:bar.signalMarker==='S'?Math.max(1,bar.top-16):Math.min(122,bar.top+bar.height+2),zIndex:12,minWidth:26,paddingHorizontal:3,paddingVertical:2,borderRadius:4,alignItems:'center',backgroundColor:bar.signalMarker==='B'?'#087D50':'#B93443'}}><AppText style={{fontSize:8,fontWeight:'900',color:'#FFFFFF'}}>{bar.signalMarker==='B'?'B':'S'}</AppText></View>:null}<View style={{position:'absolute',top:bar.top,height:bar.height,width:1.5,backgroundColor:bar.up?green:'#F06B72'}}/><View style={{position:'absolute',top:bar.bodyTop,height:bar.bodyHeight,width:bar.width,backgroundColor:bar.up?green:'#F06B72',borderRadius:1,borderWidth:bar.active?1:0,borderColor:fg}}/></TouchableOpacity>)}</View>:<View style={{height:145,alignItems:'center',justifyContent:'center'}}><AppText style={s.settingDesc}>{analysisStatus==='loading'?'Loading verified candles...':analysisStatus==='error'?'Candle data unavailable':'Waiting for verified candle data'}</AppText></View>}
    </View>
    <View style={{width:'18%',height:145,justifyContent:'space-between',paddingLeft:5}}>
     {chartScaleValues.map((v,i)=><AppText key={'scale'+i} numberOfLines={1} style={{fontSize:9,color:muted,textAlign:'right'}}>{chartFmt(v)}</AppText>)}
