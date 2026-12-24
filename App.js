@@ -140,7 +140,7 @@ function calculateLiveChartBuySellSignals(candles,reference15m,timeframe,nowMs=D
  for(let i=28;i<closed.length;i++){
   const row=closed[i],t=timeMs(row),o=n(row.open),h=n(row.high),l=n(row.low),c=n(row.close),p=n(closed[i-1]?.close);
   if([o,h,l,c,p].some(v=>v===null)||h<l)continue;
-  const e9=emaAt(closed,9,i),e26=emaAt(closed,26,i),e9p=emaAt(closed,9,i-1),e26p=emaAt(closed,26,i-1),atr=atrAt(closed,i),r7=rsiAt(closed,7,i),r28=rsiAt(closed,28,i),r7p=rsiAt(closed,7,i-1),r15=rsi15At(t);
+  const e9=emaAt(closed,9,i),e26=emaAt(closed,26,i),e9p=emaAt(closed,9,i-1),e26p=emaAt(closed,26,i-1),atr=atrAt(closed,i),r7=rsiAt(closed,7,i),r28=rsiAt(closed,28,i),r7p=rsiAt(closed,7,i-1),r15=rsi15At(t+minutes*60000);
   if([e9,e26,e9p,e26p,atr,r7,r28,r7p,r15].some(v=>v===null))continue;
   const ranges=[];for(let k=i-20;k<i;k++){const hh=n(closed[k]?.high),ll=n(closed[k]?.low);if(hh===null||ll===null){ranges.length=0;break;}ranges.push(hh-ll);}if(ranges.length!==20)continue;
   const avgRange=ranges.reduce((a,b)=>a+b,0)/20,spread=r7-r28,vel7=r7-r7p,base=r7*.6+r28*.4,gauge=Math.max(0,Math.min(100,base+Math.max(-10,Math.min(10,spread*.5))));
