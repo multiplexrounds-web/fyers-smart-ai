@@ -146,8 +146,8 @@ function calculateLiveChartBuySellSignals(candles,reference15m,timeframe,nowMs=D
   const avgRange=ranges.reduce((a,b)=>a+b,0)/20,spread=r7-r28,vel7=r7-r7p,base=r7*.6+r28*.4,gauge=Math.max(0,Math.min(100,base+Math.max(-10,Math.min(10,spread*.5))));
   const highestHigh=Math.max(...closed.slice(i-10,i).map(x=>n(x.high)??-Infinity)),breakout=avgRange<atr*.70&&c>highestHigh;
   const crossUp=e9>e26&&e9p<=e26p,crossDown=e9<e26&&e9p>=e26p,range=h-l,upperWick=h-Math.max(o,c);
-  const buyOK=r15>=50&&(crossUp||breakout)&&spread>5&&vel7>0&&gauge>=50&&gauge<=72&&lastSignal!=='BUY'&&(i-lastBuyIndex)>=8;
-  const sellOK=(r15<50||(gauge>=78&&vel7<0))&&(crossDown||c<o||upperWick>=range*.45)&&(spread< -5||(gauge>=78&&vel7<0))&&vel7<0&&lastSignal!=='SELL'&&(i-lastSellIndex)>=8;
+  const buyOK=r15>=50&&(crossUp||breakout)&&spread>5&&vel7>0&&gauge>=50&&gauge<=72&&(i-lastBuyIndex)>=8;
+  const sellOK=(r15<50||(gauge>=78&&vel7<0))&&(crossDown||c<o||upperWick>=range*.45)&&(spread< -5||(gauge>=78&&vel7<0))&&vel7<0&&(i-lastSellIndex)>=8;
   if(buyOK){output.push({time:row.time,type:'B',price:l-Math.max(atr*.60,c*.001),index:i});lastSignal='BUY';lastBuyIndex=i;}
   else if(sellOK){output.push({time:row.time,type:'S',price:h+Math.max(atr*.60,c*.001),index:i});lastSignal='SELL';lastSellIndex=i;}
  }
