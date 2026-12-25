@@ -3,7 +3,7 @@
     "name": "Vgrow",
     "slug": "vgrow",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/WhatsApp Image 2026-11-22 at 9.10.43 PM.jpeg",
     "splash": {
       "image": "./assets/WhatsApp Image 2026-11-22 at 9.10.43 PM.jpeg",
