@@ -28,7 +28,8 @@
             "./assets/sounds/option_chain.wav",
             "./assets/sounds/support_resistance.wav",
             "./assets/sounds/market_sentiment.wav",
-            "./assets/sounds/scalping.wav"
+            "./assets/sounds/scalping.wav",
+            "./assets/sounds/vgrow_chart_signal_siren.mp3"
           ]
         }
       ],
