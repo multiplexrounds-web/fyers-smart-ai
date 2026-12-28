@@ -369,7 +369,8 @@ export default function App(){
  const [page,setPage]=useState('home'),[chartFullscreen,setChartFullscreen]=useState(false),[featureSearch,setFeatureSearch]=useState(''),[theme,setTheme]=useState(0),[themeReady,setThemeReady]=useState(false),[lang,setLang]=useState(0),[time,setTime]=useState(new Date()),[notify,setNotify]=useState(false),[finger,setFinger]=useState(false),[selectedFont,setSelectedFont]=useState('Roboto'),[fontScale,setFontScale]=useState(1);
  useEffect(()=>{if(chartFullscreen&&page==='chart'){ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(()=>{});return ()=>{ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT).catch(()=>{});};}ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT).catch(()=>{});},[chartFullscreen,page]);
  const pageRef=useRef(page);pageRef.current=page;
- const notificationBaselineRef=useRef(false);\n const chartSignalBaselineRef=useRef(false),chartSignalLastKeyRef=useRef(null);
+ const notificationBaselineRef=useRef(false);
+ const chartSignalBaselineRef=useRef(false),chartSignalLastKeyRef=useRef(null);
  const [appIsActive,setAppIsActive]=useState(AppState.currentState==='active');
  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>setAppIsActive(state==='active'));return()=>subscription.remove();},[]);
  const swipeX=useRef(new Animated.Value(0)).current;
