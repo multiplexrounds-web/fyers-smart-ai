@@ -12,16 +12,29 @@ Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAl
 const NOTIFICATION_TYPES=[['chart_buy','Chart BUY Signal','EARLY and CONFIRMED BUY chart signals'],['chart_sell','Chart SELL Signal','EARLY and CONFIRMED SELL chart signals']];
 const NOTIFICATION_CHANNELS={real_breakout:{id:'vgrow-real-breakout',name:'Real Breakout',sound:'default'},next_candle:{id:'vgrow-next-candle',name:'Next Candle Probability',sound:'default'},liquidity:{id:'vgrow-liquidity-strength',name:'AI Liquidity Strength',sound:'default'},fake_breakout:{id:'vgrow-fake-breakout',name:'Fake Breakout',sound:'default'},strikepulse:{id:'vgrow-strikepulse',name:'StrikePulse',sound:'default'},chart_buy:{id:'vgrow-chart-buy-siren-v2',name:'Chart BUY Signal',sound:'vgrow_chart_signal_siren.mp3'},chart_sell:{id:'vgrow-chart-sell-siren-v2',name:'Chart SELL Signal',sound:'vgrow_chart_signal_siren.mp3'}};
 let notificationChannelsSetup=null;
+let chartNotificationChannelsSetup=null;
 const notificationInFlight=new Set();
 async function ensureNotificationChannels(){
  if(!notificationChannelsSetup){
   notificationChannelsSetup=(async()=>{
    for(const channel of Object.values(NOTIFICATION_CHANNELS)){
-    await Notifications.setNotificationChannelAsync(channel.id,{name:channel.name,importance:Notifications.AndroidImportance.HIGH,sound:channel.sound,vibrationPattern:[0,150,80,150],enableVibrate:true});
+    try{await Notifications.setNotificationChannelAsync(channel.id,{name:channel.name,importance:Notifications.AndroidImportance.HIGH,sound:channel.sound,vibrationPattern:[0,150,80,150],enableVibrate:true});}
+    catch(error){console.warn('[Vgrow notification channel] setup failed:',channel.id,error);}
    }
   })().catch(error=>{notificationChannelsSetup=null;throw error;});
  }
  return notificationChannelsSetup;
+}
+async function ensureChartNotificationChannels(){
+ if(!chartNotificationChannelsSetup){
+  chartNotificationChannelsSetup=(async()=>{
+   for(const key of ['chart_buy','chart_sell']){
+    const channel=NOTIFICATION_CHANNELS[key];
+    await Notifications.setNotificationChannelAsync(channel.id,{name:channel.name,importance:Notifications.AndroidImportance.HIGH,sound:channel.sound,vibrationPattern:[0,150,80,150],enableVibrate:true});
+   }
+  })().catch(error=>{chartNotificationChannelsSetup=null;throw error;});
+ }
+ return chartNotificationChannelsSetup;
 }
 
 const MAIN_SWIPE_PAGES=['home','chart','ai','watchlist','settings'];
@@ -41,7 +54,7 @@ async function sendMarketAlert(type,title,body,dedupeKey){
   if(!enabled||preference==='disabled'||!channel)return false;
   const key='vgrow_alert_last_'+type;
   if(dedupeKey&&await SecureStore.getItemAsync(key)===dedupeKey)return false;
-  await ensureNotificationChannels();
+  await ensureChartNotificationChannels();
   await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+title,body,sound:channel.sound,data:{type}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});
   if(dedupeKey)await SecureStore.setItemAsync(key,dedupeKey);
   return true;
@@ -631,11 +644,11 @@ export default function App(){
  useEffect(()=>{let active=true;(async()=>{try{const strike=await SecureStore.getItemAsync('vgrow_scalp_strike');const type=await SecureStore.getItemAsync('vgrow_scalp_type');if(active&&strike!==null)setScalpStrike(Number(strike));if(active&&type&&['CE','PE'].includes(type))setScalpType(type);}catch(e){}})();return()=>{active=false}},[]);
  useEffect(()=>{if(!themeReady)return;SecureStore.setItemAsync('vgrow_theme_index',String(theme)).catch(()=>{});},[theme,themeReady]);
  useEffect(()=>{SecureStore.setItemAsync('vgrow_selected_index',selectedIndex).catch(()=>{});},[selectedIndex]);
- useEffect(()=>{let active=true;(async()=>{try{const [master,buy,sell,sound,vibration]=await Promise.all([SecureStore.getItemAsync('vgrow_notifications_enabled'),SecureStore.getItemAsync('vgrow_notify_pref_chart_buy'),SecureStore.getItemAsync('vgrow_notify_pref_chart_sell'),SecureStore.getItemAsync('vgrow_notify_sound'),SecureStore.getItemAsync('vgrow_notify_vibration')]);if(!active)return;setNotifyPrefs(previous=>({...previous,chart_buy:buy!=='disabled',chart_sell:sell!=='disabled'}));if(sound!==null)setNotifySound(sound!=='disabled');if(vibration!==null)setNotifyVibration(vibration!=='disabled');if(master==='enabled'){const permission=await Notifications.getPermissionsAsync();if(active&&permission.granted){await ensureNotificationChannels();if(active){notificationBaselineRef.current=false;setNotify(true);}}}else if(active){setNotify(false);}}catch(error){console.warn('[Vgrow notification settings] restore failed',error);}finally{if(active)setNotificationSettingsReady(true);}})();return()=>{active=false;};},[]);
+ useEffect(()=>{let active=true;(async()=>{try{const [master,buy,sell,sound,vibration]=await Promise.all([SecureStore.getItemAsync('vgrow_notifications_enabled'),SecureStore.getItemAsync('vgrow_notify_pref_chart_buy'),SecureStore.getItemAsync('vgrow_notify_pref_chart_sell'),SecureStore.getItemAsync('vgrow_notify_sound'),SecureStore.getItemAsync('vgrow_notify_vibration')]);if(!active)return;setNotifyPrefs(previous=>({...previous,chart_buy:buy!=='disabled',chart_sell:sell!=='disabled'}));if(sound!==null)setNotifySound(sound!=='disabled');if(vibration!==null)setNotifyVibration(vibration!=='disabled');if(master==='enabled'){const permission=await Notifications.getPermissionsAsync();if(active&&permission.granted){await ensureChartNotificationChannels();if(active){notificationBaselineRef.current=false;setNotify(true);}}}else if(active){setNotify(false);}}catch(error){console.warn('[Vgrow notification settings] restore failed',error);}finally{if(active)setNotificationSettingsReady(true);}})();return()=>{active=false;};},[]);
  const updateNotifyPref=async(key,value)=>{setNotifyPrefs(previous=>({...previous,[key]:value}));await SecureStore.setItemAsync('vgrow_notify_pref_'+key,value?'enabled':'disabled');};
   const updateNotifySound=async(value)=>{setNotifySound(value);await SecureStore.setItemAsync('vgrow_notify_sound',value?'enabled':'disabled');};
   const updateNotifyVibration=async(value)=>{setNotifyVibration(value);await SecureStore.setItemAsync('vgrow_notify_vibration',value?'enabled':'disabled');};
-  const toggleNotifications=async(enabled)=>{if(enabled){const permission=await Notifications.requestPermissionsAsync();if(!permission.granted){Alert.alert('Notifications disabled','Allow Vgrow notifications in Android Settings to receive market setup alerts.');return;}await ensureNotificationChannels();notificationBaselineRef.current=false;await SecureStore.setItemAsync('vgrow_notifications_enabled','enabled');setNotify(true);}else{notificationBaselineRef.current=false;await SecureStore.setItemAsync('vgrow_notifications_enabled','disabled');setNotify(false);try{await Notifications.cancelAllScheduledNotificationsAsync();}catch(e){}}};
+  const toggleNotifications=async(enabled)=>{if(enabled){const permission=await Notifications.requestPermissionsAsync();if(!permission.granted){Alert.alert('Notifications disabled','Allow Vgrow notifications in Android Settings to receive market setup alerts.');return;}await ensureChartNotificationChannels();notificationBaselineRef.current=false;await SecureStore.setItemAsync('vgrow_notifications_enabled','enabled');setNotify(true);}else{notificationBaselineRef.current=false;await SecureStore.setItemAsync('vgrow_notifications_enabled','disabled');setNotify(false);try{await Notifications.cancelAllScheduledNotificationsAsync();}catch(e){}}};
   const openFyersAuthorization=async(url,service)=>{
    try{
     const supported=await Linking.canOpenURL(url);
