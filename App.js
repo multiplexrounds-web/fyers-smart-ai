@@ -9,7 +9,7 @@ import { buildBreakoutRadar } from './breakout_radar';
 import { buildStrikePulse, buildOptionGreeks } from './strikepulse';
 
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});
-const NOTIFICATION_TYPES=[['chart_buy','Chart BUY Signal','Confirmed BUY marker on a closed chart candle'],['chart_sell','Chart SELL Signal','Confirmed SELL marker on a closed chart candle']];
+const NOTIFICATION_TYPES=[['chart_buy','Chart BUY Signal','EARLY and CONFIRMED BUY chart signals'],['chart_sell','Chart SELL Signal','EARLY and CONFIRMED SELL chart signals']];
 const NOTIFICATION_CHANNELS={real_breakout:{id:'vgrow-real-breakout',name:'Real Breakout',sound:'default'},next_candle:{id:'vgrow-next-candle',name:'Next Candle Probability',sound:'default'},liquidity:{id:'vgrow-liquidity-strength',name:'AI Liquidity Strength',sound:'default'},fake_breakout:{id:'vgrow-fake-breakout',name:'Fake Breakout',sound:'default'},strikepulse:{id:'vgrow-strikepulse',name:'StrikePulse',sound:'default'},chart_buy:{id:'vgrow-chart-buy-siren-v1',name:'Chart BUY Signal',sound:'vgrow_chart_signal_siren.mp3'},chart_sell:{id:'vgrow-chart-sell-siren-v1',name:'Chart SELL Signal',sound:'vgrow_chart_signal_siren.mp3'}};
 let notificationChannelsSetup=null;
 const notificationInFlight=new Set();
@@ -29,13 +29,15 @@ const HOME_MARKET_INDICES=['NIFTY 50','BANK NIFTY','FINNIFTY','SENSEX'];
 const HOME_EXPLORE_ITEMS=[{id:'chart',name:'Advanced Charts',desc:'Candlestick • Timeframes',symbol:'📊'},{id:'ai',name:'AI Analysis',desc:'Signals • Probability',symbol:'✨'},{id:'options',name:'Option Chain',desc:'Calls • Puts • OI',symbol:'🧩'},{id:'scalping',name:'AI Smart Scalping',desc:'Manual strike • CE / PE / WAIT',symbol:'⚡'},{id:'performance',name:'AI Performance Center',desc:'Daily accuracy • Success rate • Calendar',symbol:'🎯'},{id:'technical',name:'Technical Analysis',desc:'RSI • MACD • VWAP',symbol:'📉'},{id:'risk',name:'Risk Meter',desc:'Market risk overview',symbol:'🛡️'},{id:'watchlist',name:'SCandle Engine',desc:'New engine section',symbol:'⭐'},{id:'settings',name:'Settings',desc:'Themes • Language',symbol:'⚙️'}];
 const CHART_TIMEFRAMES=[['1m','1'],['3m','3'],['5m','5'],['10m','10'],['15m','15'],['30m','30'],['1h','60'],['2h','120'],['4h','240'],['Daily','D']];
 async function sendMarketAlert(type,title,body,dedupeKey){
- if(!['chart_buy','chart_sell'].includes(type))return false;
+ const allowed=['chart_buy','chart_sell','chart_buy_early','chart_sell_early'];
+ if(!allowed.includes(type))return false;
  if(notificationInFlight.has(type))return false;
  notificationInFlight.add(type);
  try{
   const enabled=(await SecureStore.getItemAsync('vgrow_notifications_enabled'))==='enabled';
-  const preference=await SecureStore.getItemAsync('vgrow_notify_pref_'+type);
-  const channel=NOTIFICATION_CHANNELS[type];
+  const preferenceType=type.includes('buy')?'chart_buy':'chart_sell';
+  const preference=await SecureStore.getItemAsync('vgrow_notify_pref_'+preferenceType);
+  const channel=NOTIFICATION_CHANNELS[preferenceType];
   if(!enabled||preference==='disabled'||!channel)return false;
   const key='vgrow_alert_last_'+type;
   if(dedupeKey&&await SecureStore.getItemAsync(key)===dedupeKey)return false;
@@ -43,8 +45,7 @@ async function sendMarketAlert(type,title,body,dedupeKey){
   const lastSent=Number(await SecureStore.getItemAsync(cooldownKey));
   if(Number.isFinite(lastSent)&&lastSent>0&&Date.now()-lastSent<300000)return false;
   await ensureNotificationChannels();
-  const sound=type==='chart_buy'||type==='chart_sell'||(await SecureStore.getItemAsync('vgrow_notify_sound'))!=='disabled';
-  await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+title,body,sound:sound?channel.sound:false,data:{type}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});
+  await Notifications.scheduleNotificationAsync({content:{title:'Vgrow • '+title,body,sound:channel.sound,data:{type}},trigger:{type:Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,seconds:1,channelId:channel.id}});
   if(dedupeKey)await SecureStore.setItemAsync(key,dedupeKey);
   await SecureStore.setItemAsync(cooldownKey,String(Date.now()));
   return true;
@@ -372,6 +373,7 @@ export default function App(){
  const pageRef=useRef(page);pageRef.current=page;
  const notificationBaselineRef=useRef(false);
  const chartSignalBaselineRef=useRef(false),chartSignalLastKeyRef=useRef(null);
+ const chartEarlySignalBaselineRef=useRef(false),chartEarlySignalLastKeyRef=useRef(null);
  const [appIsActive,setAppIsActive]=useState(AppState.currentState==='active');
  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>setAppIsActive(state==='active'));return()=>subscription.remove();},[]);
  const swipeX=useRef(new Animated.Value(0)).current;
@@ -659,7 +661,8 @@ export default function App(){
   };
   useEffect(()=>{if(appIsActive&&page==='settings')refreshFyersAuthorization();},[appIsActive,page]);
  useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady)return;if(!notificationBaselineRef.current){notificationBaselineRef.current=true;return;}processMarketAlerts(selectedIndex,marketAnalysis,breakoutRadar,scandleDecision,centralDecision,strikePulseResult,strikePulseSide).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,analysisSymbol,selectedIndex,marketAnalysis,breakoutRadar,scandleDecision,centralDecision,strikePulseResult,strikePulseSide]);
- useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady){chartSignalBaselineRef.current=false;chartSignalLastKeyRef.current=null;return;}const latest=chartSignalMarkers[chartSignalMarkers.length-1];if(!chartSignalBaselineRef.current){chartSignalBaselineRef.current=true;chartSignalLastKeyRef.current=latest?selectedIndex+':'+analysisResolution+':'+latest.type+':'+String(latest.time):null;return;}if(!latest)return;const key=selectedIndex+':'+analysisResolution+':'+latest.type+':'+String(latest.time);if(chartSignalLastKeyRef.current===key)return;chartSignalLastKeyRef.current=key;const isBuy=latest.type==='B';const type=isBuy?'chart_buy':'chart_sell';const title=isBuy?'Chart BUY Signal':'Chart SELL Signal';const body=(isBuy?'Confirmed BUY':'Confirmed SELL')+' • '+selectedIndex+' • '+analysisResolution+'m • Closed candle signal';sendMarketAlert(type,title,body,key).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,chartSignalMarkers,selectedIndex,analysisResolution]);
+ useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady){chartSignalBaselineRef.current=false;chartSignalLastKeyRef.current=null;return;}const latest=chartSignalMarkers[chartSignalMarkers.length-1];if(!chartSignalBaselineRef.current){chartSignalBaselineRef.current=true;chartSignalLastKeyRef.current=latest?selectedIndex+':'+analysisResolution+':'+latest.type+':'+String(latest.time):null;return;}if(!latest)return;const key=selectedIndex+':'+analysisResolution+':'+latest.type+':'+String(latest.time);if(chartSignalLastKeyRef.current===key)return;chartSignalLastKeyRef.current=key;const isBuy=latest.type==='B';const type=isBuy?'chart_buy':'chart_sell';const title=isBuy?'Chart BUY Confirmed':'Chart SELL Confirmed';const body=(isBuy?'CONFIRMED BUY':'CONFIRMED SELL')+' • '+selectedIndex+' • '+analysisResolution+'m • Closed candle signal';sendMarketAlert(type,title,body,key).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,chartSignalMarkers,selectedIndex,analysisResolution]);
+ useEffect(()=>{if(!selectedIndexCalculationEnabled||!notify||!aiReady){chartEarlySignalBaselineRef.current=false;chartEarlySignalLastKeyRef.current=null;return;}const latest=chartEarlySignalMarkers[chartEarlySignalMarkers.length-1];if(!chartEarlySignalBaselineRef.current){chartEarlySignalBaselineRef.current=true;chartEarlySignalLastKeyRef.current=latest?selectedIndex+':'+analysisResolution+':'+latest.type+':'+String(latest.time):null;return;}if(!latest)return;const key=selectedIndex+':'+analysisResolution+':'+latest.type+':'+String(latest.time);if(chartEarlySignalLastKeyRef.current===key)return;chartEarlySignalLastKeyRef.current=key;const isBuy=latest.type==='BE';const type=isBuy?'chart_buy_early':'chart_sell_early';const title=isBuy?'Chart BUY EARLY Signal':'Chart SELL EARLY Signal';const body=(isBuy?'EARLY BUY':'EARLY SELL')+' • '+selectedIndex+' • '+analysisResolution+'m • Forming candle signal';sendMarketAlert(type,title,body,key).catch(()=>{});},[selectedIndexCalculationEnabled,notify,aiReady,chartEarlySignalMarkers,selectedIndex,analysisResolution]);
  useEffect(()=>{const id=setInterval(()=>setTime(new Date()),60000);return()=>clearInterval(id)},[]);
  useEffect(()=>{let active=true;(async()=>{try{const saved=await SecureStore.getItemAsync('vgrow_ai_performance_records_v1');if(active&&saved){const parsed=JSON.parse(saved);if(Array.isArray(parsed))setPerformanceRecords(parsed);}}catch(e){}finally{if(active)setPerformanceLoaded(true);}})();return()=>{active=false}},[]);
  useEffect(()=>{if(!performanceLoaded)return;SecureStore.setItemAsync('vgrow_ai_performance_records_v1',JSON.stringify(performanceRecords)).catch(()=>{});},[performanceRecords,performanceLoaded]);
