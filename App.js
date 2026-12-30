@@ -11,20 +11,8 @@ import { buildStrikePulse, buildOptionGreeks } from './strikepulse';
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowAlert:true,shouldShowBanner:true,shouldShowList:true,shouldPlaySound:true,shouldSetBadge:false})});
 const NOTIFICATION_TYPES=[['chart_buy','Chart BUY Signal','EARLY and CONFIRMED BUY chart signals'],['chart_sell','Chart SELL Signal','EARLY and CONFIRMED SELL chart signals']];
 const NOTIFICATION_CHANNELS={real_breakout:{id:'vgrow-real-breakout',name:'Real Breakout',sound:'default'},next_candle:{id:'vgrow-next-candle',name:'Next Candle Probability',sound:'default'},liquidity:{id:'vgrow-liquidity-strength',name:'AI Liquidity Strength',sound:'default'},fake_breakout:{id:'vgrow-fake-breakout',name:'Fake Breakout',sound:'default'},strikepulse:{id:'vgrow-strikepulse',name:'StrikePulse',sound:'default'},chart_buy:{id:'vgrow-chart-buy-siren-v2',name:'Chart BUY Signal',sound:'vgrow_chart_signal_siren.mp3'},chart_sell:{id:'vgrow-chart-sell-siren-v2',name:'Chart SELL Signal',sound:'vgrow_chart_signal_siren.mp3'}};
-let notificationChannelsSetup=null;
 let chartNotificationChannelsSetup=null;
 const notificationInFlight=new Set();
-async function ensureNotificationChannels(){
- if(!notificationChannelsSetup){
-  notificationChannelsSetup=(async()=>{
-   for(const channel of Object.values(NOTIFICATION_CHANNELS)){
-    try{await Notifications.setNotificationChannelAsync(channel.id,{name:channel.name,importance:Notifications.AndroidImportance.HIGH,sound:channel.sound,vibrationPattern:[0,150,80,150],enableVibrate:true});}
-    catch(error){console.warn('[Vgrow notification channel] setup failed:',channel.id,error);}
-   }
-  })().catch(error=>{notificationChannelsSetup=null;throw error;});
- }
- return notificationChannelsSetup;
-}
 async function ensureChartNotificationChannels(){
  if(!chartNotificationChannelsSetup){
   chartNotificationChannelsSetup=(async()=>{
@@ -405,8 +393,8 @@ export default function App(){
  useEffect(()=>{if(chartFullscreen&&page==='chart'){ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(()=>{});return ()=>{ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT).catch(()=>{});};}ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT).catch(()=>{});},[chartFullscreen,page]);
  const pageRef=useRef(page);pageRef.current=page;
  const notificationBaselineRef=useRef(false);
- const chartSignalBaselineRef=useRef(false),chartSignalLastKeyRef=useRef(null);const chartSignalLastObservedRef=useRef(null);const appSessionStartedAtRef=useRef(Date.now());
- const chartEarlySignalBaselineRef=useRef(false),chartEarlySignalLastKeyRef=useRef(null);const chartEarlySignalLastObservedRef=useRef(null);
+ const chartSignalBaselineRef=useRef(false),chartSignalLastKeyRef=useRef(null);
+ const chartEarlySignalBaselineRef=useRef(false),chartEarlySignalLastKeyRef=useRef(null);
  const [appIsActive,setAppIsActive]=useState(AppState.currentState==='active');
  useEffect(()=>{const subscription=AppState.addEventListener('change',state=>setAppIsActive(state==='active'));return()=>subscription.remove();},[]);
  // Re-evaluate chart signal windows while alerts are enabled; this is local UI timing only and does not alter market feeds.
@@ -549,15 +537,11 @@ export default function App(){
  const candleAnatomy=useMemo(()=>buildCandleAnatomy(smartScalpTimeframes?.['1']||[]),[smartScalpTimeframes]);
  const trendVerdict=useMemo(()=>buildTrendVerdict(smartScalpTimeframes,analysisIndicators),[smartScalpTimeframes,analysisIndicators]);
  const riskScore=aiReady&&aiAnalysis.risk_score!==null&&aiAnalysis.risk_score!==undefined&&Number.isFinite(Number(aiAnalysis.risk_score))?Math.max(0,Math.min(100,Number(aiAnalysis.risk_score))):null;
- const riskLevel=riskScore===null?'Awaiting data':aiRiskLevel(riskScore);
  const scalpCandles=marketAnalysis?.candles||[];
  const radarCandles5m=Array.isArray(smartScalpTimeframes?.['5'])&&smartScalpTimeframes['5'].length?smartScalpTimeframes['5']:(analysisResolution==='5'?scalpCandles:[]);
  const scalpingProData=useMemo(()=>calculateScalpingPro({quote:marketQuotes?.[optionQuoteName],spot:optionSpot,candles5:smartScalpTimeframes?.['5']||[],candles1:smartScalpTimeframes?.['1']||[],optionRows:optionValidRows,greeksByContract:optionGreeksByContract,lotSize:optionLotSize,lots:scalpingProLots,orbMinutes:scalpingProOrbMinutes}),[marketQuotes,optionQuoteName,optionSpot,smartScalpTimeframes,optionValidRows,optionGreeksByContract,optionLotSize,scalpingProLots,scalpingProOrbMinutes]);
  const breakoutIntelligence=useMemo(()=>selectedIndexCalculationEnabled?analyzeBreakout({candles:radarCandles5m,indicators:analysisIndicators,optionChain,marketBias:aiAnalysis.market_bias}):{label:'CALCULATIONS OFF'},[selectedIndexCalculationEnabled,radarCandles5m,analysisIndicators,optionChain,aiAnalysis.market_bias]);
   const breakoutRadar=useMemo(()=>selectedIndexCalculationEnabled?buildBreakoutRadar({indicators:analysisIndicators,optionChain:optionChain?{...optionChain,status:optionChainStatus}:null,optionChainStatus,breakout:{...breakoutIntelligence,candles:radarCandles5m},centralDecision}):{axes:[]},[selectedIndexCalculationEnabled,analysisIndicators,optionChain,optionChainStatus,breakoutIntelligence,radarCandles5m,centralDecision]);
-  const radarCenter=110,radarRadius=78;
-  const radarCoords=useMemo(()=>breakoutRadar.axes.map((axis,i)=>{const angle=(-90+i*60)*Math.PI/180,r=radarRadius*(axis.value===null?0:axis.value/100);return {x:radarCenter+Math.cos(angle)*r,y:radarCenter+Math.sin(angle)*r};}),[breakoutRadar.axes]);
-  const radarGridPaths=useMemo(()=>[25,50,75,100].map(level=>Array.from({length:6},(_,i)=>{const angle=(-90+i*60)*Math.PI/180,r=radarRadius*level/100;return {x:radarCenter+Math.cos(angle)*r,y:radarCenter+Math.sin(angle)*r};}).map((p,i)=>(i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1)).join(' ')+' Z'),[]);
  useEffect(()=>{let active=true;let timer=null;if(!selectedIndexCalculationEnabled||!optionChain||!appIsActive){if(!selectedIndexCalculationEnabled||!optionChain)setSmartScalpDecision(null);return()=>{active=false;};}const payload={timeframes:smartScalpTimeframes||{},market_bias:aiAnalysis.market_bias,risk_score:riskScore,option_chain:{...optionChain,status:optionChainStatus},spot:optionSpot,option_chain_age_seconds:optionChainReceivedAt?Math.max(0,(Date.now()-optionChainReceivedAt)/1000):null,central_decision:centralDecision};const body=JSON.stringify(payload);if(body===smartScalpLastPayloadRef.current)return()=>{active=false;};timer=setTimeout(()=>{if(!active||!appIsActive)return;smartScalpLastPayloadRef.current=body;fetch("https://fyers-smart-ai-1.onrender.com/smart-scalping/decision",{method:"POST",headers:{"Content-Type":"application/json"},body}).then(response=>{if(!response.ok)throw new Error("Scalping decision HTTP "+response.status);return response.json();}).then(data=>{if(active)setSmartScalpDecision(data);}).catch(error=>{if(active)setSmartScalpDecision({status:"pending",signal:"WAIT",reasons:[String(error?.message||"Scalping decision service unavailable.")]});});},700);return()=>{active=false;if(timer)clearTimeout(timer);};},[selectedIndexCalculationEnabled,appIsActive,smartScalpTimeframes,optionChain,optionSpot,optionChainReceivedAt,optionChainStatus,aiAnalysis.market_bias,riskScore,centralDecision]);
  useEffect(()=>{
   let active=true;
@@ -629,7 +613,6 @@ export default function App(){
  const scalpDataReady=aiReady&&optionChainStatus==='live'&&!!scalpContract&&Number(scalpContract.ltp)>0&&scalpOiReady&&scalpVolumeReady&&scalpGreeks&&Number.isFinite(scalpSpot)&&scalpSpot>0&&riskScore!==null&&riskScore<65&&scalpAtr!==null&&scalpAtr>0;
  const centralScalpContext=centralDecision?.tool_contexts?.smart_scalping;
  const scalpSignal=centralScalpContext?.status==='ready'&&['BUY CE','BUY PE'].includes(centralScalpContext.signal)?centralScalpContext.signal:'WAIT';
- const scalpPremiumEntry=Number(scalpContract?.ltp)>0?Number(scalpContract.ltp):null;
  const riskCandles=marketAnalysis?.candles||[];
  const currentPrice=Number(riskCandles[riskCandles.length-1]?.close);
  const emaSpread=Number.isFinite(currentPrice)&&currentPrice>0&&Number.isFinite(Number(analysisIndicators.ema20))&&Number.isFinite(Number(analysisIndicators.ema50))?Math.abs(Number(analysisIndicators.ema20)-Number(analysisIndicators.ema50))/currentPrice*100:null;
@@ -648,7 +631,6 @@ export default function App(){
  const centralSupport=centralDecision?.tool_contexts?.support_resistance?.support??analysisIndicators.support;
  const centralResistance=centralDecision?.tool_contexts?.support_resistance?.resistance??analysisIndicators.resistance;
  const centralRiskScore=centralDecision?.tool_contexts?.risk_meter?.score??riskScore;
-  const centralMarketVerdict=centralDecision?.tool_contexts?.ai_market_verdict||null;
   const centralBreakoutRadar=centralDecision?.tool_contexts?.breakout_radar||null;
   const radarDisplayStatus=breakoutRadar?.status==='active'?'active':breakoutRadar?.status==='checked'?'checked':'pending';
   const radarSignals=breakoutRadar?.signals||[];
@@ -953,7 +935,6 @@ const previousClose=Number(marketAnalysis.candles[marketAnalysis.candles.length-
  const chartEarlySignalMarkers=useMemo(()=>calculateLiveChartEarlySignals(liveCandles,smartScalpTimeframes?.['15']||[],analysisResolution,Date.now()),[liveCandles,smartScalpTimeframes,analysisResolution,time]);
  const chartSignalTimeKey=value=>{if(value===null||value===undefined||value==='')return null;const numeric=Number(value);const parsed=Number.isFinite(numeric)?numeric:(typeof value==='string'?Date.parse(value):NaN);if(!Number.isFinite(parsed))return null;return String(Math.trunc(parsed>1e12?parsed:parsed*1000));};
  const chartSignalByTime=useMemo(()=>new Map([...chartEarlySignalMarkers,...chartSignalMarkers].map(x=>[chartSignalTimeKey(x.time),x.type]).filter(([key])=>key!==null)),[chartEarlySignalMarkers,chartSignalMarkers]);
- const chartRenderedSignalEvents=useMemo(()=>liveCandles.map(c=>({time:c.time,type:chartSignalByTime.get(chartSignalTimeKey(c.time))||null})).filter(x=>x.type!==null),[liveCandles,chartSignalByTime]);
  const chartCandleGeometry=useMemo(()=>chartScreenActive?visibleCandles.map((c,i)=>{const up=Number(c.close)>=Number(c.open);const top=((candleMax-Number(c.high))/candleRange)*145;const height=Math.max(2,((Number(c.high)-Number(c.low))/candleRange)*145);const bodyHeight=Math.max(2,(Math.abs(Number(c.close)-Number(c.open))/candleRange)*145);const bodyTop=((candleMax-Math.max(Number(c.open),Number(c.close)))/candleRange)*145;const width=Math.max(3,Math.min(8,260/Math.min(45,visibleCandles.length)));const validVolume=Number.isFinite(Number(c.volume))&&Number(c.volume)>=0;const marker=chartSignalByTime.get(chartSignalTimeKey(c.time))||null;return {key:c.time||i,index:i,up,top:Math.max(0,top),height:Math.max(2,height),bodyHeight,bodyTop:Math.max(0,bodyTop),width,active:i===chartSelectedIndex,volumeHeight:validVolume?Math.max(2,(Number(c.volume)/volumeStats.max)*40):0,signalMarker:marker};}):[],[chartScreenActive,visibleCandles,chartSignalByTime,candleMax,candleRange,chartSelectedIndex]);
  const chartFmt=value=>value===null||value===undefined||!Number.isFinite(Number(value))?'--':Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
  const chartTime=value=>{if(value===null||value===undefined)return '--';const numeric=Number(value);if(Number.isFinite(numeric)&&numeric>1000000000)return new Date(numeric<1000000000000?numeric*1000:numeric).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});return String(value);};
