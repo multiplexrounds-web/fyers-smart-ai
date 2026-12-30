@@ -553,7 +553,8 @@ export default function App(){
    const tf=smartScalpTimeframes||{};
    const five=Array.isArray(tf['5'])&&tf['5'].length?tf['5']:(analysisResolution==='5'&&Array.isArray(marketAnalysis?.candles)?marketAnalysis.candles:[]);
    const entry=scandleEntryTimeframe==='5'?five:tf[scandleEntryTimeframe];
-   const localFiveMinuteProbability=calculateLocalNextCandleProbability(five);\n   const localProbability={next_1m_probability:calculateLocalNextCandleProbability(tf['1']),next_3m_probability:calculateLocalNextCandleProbability(tf['3']),...(localFiveMinuteProbability.status==='READY'?{next_5m_probability:localFiveMinuteProbability}:{})};
+   const localFiveMinuteProbability=calculateLocalNextCandleProbability(five);
+   const localProbability={next_1m_probability:calculateLocalNextCandleProbability(tf['1']),next_3m_probability:calculateLocalNextCandleProbability(tf['3']),...(localFiveMinuteProbability.status==='READY'?{next_5m_probability:localFiveMinuteProbability}:{})};
    if(active)setScandleDecision(previous=>({...previous,...localProbability}));
    if(!Array.isArray(five)||five.length<30||!Array.isArray(entry)||entry.length<22){
     const fiveCount=Array.isArray(five)?five.length:0;
